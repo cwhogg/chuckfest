@@ -8,7 +8,7 @@ import { WEEKDAY_LETTERS, WEEKDAY_NAMES, longDate, monthOf, monthTitle, monthWee
 import { daysInRange } from '@/lib/blackouts'
 import { rangeLabel } from '@/lib/dates'
 
-type Blackout = { startDate: string; endDate: string; note: string | null }
+type Blackout = { startDate: string; endDate: string; note: string | null; blocking: boolean }
 
 const ARROWS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
 
@@ -30,6 +30,7 @@ export function BlackoutPicker({
   const [sel, setSel] = useState({ start: '', end: '' })
   const [hover, setHover] = useState('')
   const [reason, setReason] = useState('')
+  const [blocking, setBlocking] = useState(true)
   const [result, setResult] = useState<ActionResult<unknown> | null>(null)
   const [isPending, startTransition] = useTransition()
   const root = useRef<HTMLDivElement>(null)
@@ -38,7 +39,12 @@ export function BlackoutPicker({
   // While only the start is chosen, the day under the pointer previews where the range would end.
   const previewEnd = sel.start && !sel.end && hover ? hover : sel.end
   const [lo, hi] = !sel.start ? ['', ''] : !previewEnd ? [sel.start, sel.start] : previewEnd < sel.start ? [previewEnd, sel.start] : [sel.start, previewEnd]
-  const blackoutOn = (day: string) => blackouts.find((b) => b.startDate <= day && day <= b.endDate)
+  // A day that is ruled out wins over one that is only noted.
+  const blackoutOn = (day: string) => {
+    const on = blackouts.filter((b) => b.startDate <= day && day <= b.endDate)
+    return on.find((b) => b.blocking) ?? on[0]
+  }
+  const describe = (b: Blackout) => `${b.blocking ? 'Blacked out' : 'Noted, not a blocker'}${b.note ? `: ${b.note}` : ''}`
 
   function focusDay(day: string): boolean {
     const el = [...(root.current?.querySelectorAll<HTMLButtonElement>(`button[data-day="${day}"]`) ?? [])].find((b) => b.offsetParent !== null)
@@ -75,12 +81,14 @@ export function BlackoutPicker({
     data.set('startDate', sel.start)
     data.set('endDate', sel.end || sel.start)
     data.set('note', reason)
+    data.set('blocking', blocking ? 'yes' : 'no')
     startTransition(async () => {
       const r = await action(data)
       setResult(r)
       if (r.ok) {
         setSel({ start: '', end: '' })
         setReason('')
+        setBlocking(true)
       }
     })
   }
@@ -140,8 +148,8 @@ export function BlackoutPicker({
                             data-day={day}
                             tabIndex={day === tabStop ? 0 : -1}
                             aria-pressed={picked}
-                            aria-label={`${longDate(day)}${taken ? `, already blacked out${taken.note ? `: ${taken.note}` : ''}` : ''}`}
-                            title={taken ? `Blacked out${taken.note ? `: ${taken.note}` : ''}` : undefined}
+                            aria-label={`${longDate(day)}${taken ? `, ${describe(taken)}` : ''}`}
+                            title={taken ? describe(taken) : undefined}
                             onClick={() => {
                               setResult(null)
                               setSel((s) => pickDay(s, day))
@@ -154,9 +162,11 @@ export function BlackoutPicker({
                                 ? 'bg-pine font-semibold text-card'
                                 : picked
                                   ? 'font-semibold text-pine'
-                                  : taken
+                                  : taken?.blocking
                                     ? 'bg-ember-soft font-semibold text-ember hover:bg-ember-soft/70'
-                                    : 'text-ink hover:bg-paper',
+                                    : taken
+                                      ? 'bg-gold-soft font-semibold text-bark hover:bg-gold-soft/70'
+                                      : 'text-ink hover:bg-paper',
                             )}
                           >
                             {Number(day.slice(8))}
@@ -177,6 +187,9 @@ export function BlackoutPicker({
           <span className="inline-flex items-center gap-1.5">
             <span className="h-3 w-3 rounded-sm bg-ember-soft ring-1 ring-ember/30" aria-hidden /> Already blacked out
           </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-3 w-3 rounded-sm bg-gold-soft ring-1 ring-gold/50" aria-hidden /> Noted, not a blocker
+          </span>
         </p>
       </div>
 
@@ -193,12 +206,19 @@ export function BlackoutPicker({
             <input type="date" value={sel.end} min={sel.start || undefined} onChange={(e) => setDate('end', e.target.value)} className={inputClass} />
           </Field>
         </div>
-        <Field label="Reason" hint="Shown to admins in the list below.">
+        <Field label="Reason" hint="Members see this on the Dates page.">
           <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={120} placeholder="e.g. Ian's wedding" className={inputClass} />
         </Field>
+        <label className="flex items-start gap-2.5 text-sm">
+          <input type="checkbox" checked={!blocking} onChange={(e) => setBlocking(!e.target.checked)} className="mt-0.5 h-5 w-5 accent-pine" />
+          <span>
+            <span className="font-semibold text-ink">Not a blocker</span>
+            <span className="block text-muted">Keep trip windows on these dates, and show the reason to voters as a note.</span>
+          </span>
+        </label>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="sm" disabled={!sel.start}>
-            {isPending ? 'Adding…' : 'Add blackout'}
+            {isPending ? 'Adding…' : blocking ? 'Add blackout' : 'Add note'}
           </Button>
           {sel.start && (
             <Button
@@ -208,6 +228,7 @@ export function BlackoutPicker({
               onClick={() => {
                 setSel({ start: '', end: '' })
                 setReason('')
+                setBlocking(true)
                 setResult(null)
               }}
             >

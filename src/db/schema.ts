@@ -208,6 +208,8 @@ export const blackoutDates = pgTable('blackout_dates', {
   startDate: date('start_date').notNull(),
   endDate: date('end_date').notNull(),
   note: text('note'),
+  /** False for a date worth knowing about that should not rule out a trip window. */
+  blocking: boolean('blocking').notNull().default(true),
   createdAt: createdAt(),
 })
 

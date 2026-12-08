@@ -1,0 +1,1 @@
+ALTER TABLE "blackout_dates" ADD COLUMN "blocking" boolean DEFAULT true NOT NULL;

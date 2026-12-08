@@ -137,14 +137,18 @@ export async function addBlackout(formData: FormData) {
   return attempt(async () => {
     const admin = await adminOrThrow()
     const range = checkBlackout({ startDate: String(formData.get('startDate') ?? ''), endDate: txt(formData, 'endDate'), note: txt(formData, 'note') })
+    // The form sends blocking=no for a date to note without ruling anything out.
+    const blocking = formData.get('blocking') !== 'no'
     const existing = await listBlackouts()
-    if (existing.some((b) => b.startDate === range.startDate && b.endDate === range.endDate)) {
-      throw new Error(`${rangeLabel(range)} is already blacked out.`)
+    if (existing.some((b) => b.startDate === range.startDate && b.endDate === range.endDate && (b.note ?? '') === (range.note ?? ''))) {
+      throw new Error(`${rangeLabel(range)} is already on the list.`)
     }
-    await addBlackouts(admin.id, [range])
+    await addBlackouts(admin.id, [{ ...range, blocking }])
     all()
     const days = daysInRange(range.startDate, range.endDate)
-    const added = `Added ${rangeLabel(range)}, ${range.startDate.slice(0, 4)} (${days} ${days === 1 ? 'day' : 'days'}).`
+    const when = `${rangeLabel(range)}, ${range.startDate.slice(0, 4)} (${days} ${days === 1 ? 'day' : 'days'})`
+    if (!blocking) return `Noted ${when} as not a blocker. No date options are ruled out; voters see the note on any window that touches it.`
+    const added = `Added ${when}.`
     const t = await getActiveTrip()
     // A blackout in another year is usually a slip of the year, and does nothing for this trip.
     const years = [Number(range.startDate.slice(0, 4)), Number(range.endDate.slice(0, 4))]

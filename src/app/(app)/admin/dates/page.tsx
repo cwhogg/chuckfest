@@ -1,6 +1,6 @@
 import { getActiveTrip, getDatePoll, listBlackouts } from '@/server/trips'
 import { requireAdmin } from '@/server/session'
-import { Button, Card, Empty, Field, inputClass } from '@/components/ui'
+import { Badge, Button, Card, Empty, Field, inputClass } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { rangeLabel } from '@/lib/dates'
@@ -22,8 +22,10 @@ export default async function AdminDatesPage() {
     <div className="grid gap-5 lg:grid-cols-2">
       <Card>
         <h2 className="text-lg font-semibold">1. Blackout dates</h2>
-        <p className="text-sm text-muted">Dates the group can&apos;t do. Any window that touches one is left out of the poll.</p>
-        <BlackoutPicker action={addBlackout} blackouts={blackouts.map((b) => ({ startDate: b.startDate, endDate: b.endDate, note: b.note }))} firstMonth={`${trip.year}-06`} />
+        <p className="text-sm text-muted">
+          Dates the group can&apos;t do. Any window that touches one is left out of the poll, unless it is marked &quot;not a blocker&quot;.
+        </p>
+        <BlackoutPicker action={addBlackout} blackouts={blackouts.map((b) => ({ startDate: b.startDate, endDate: b.endDate, note: b.note, blocking: b.blocking }))} firstMonth={`${trip.year}-06`} />
         {blackouts.length > 0 && (
           <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
             {blackouts.map((b) => (
@@ -31,6 +33,11 @@ export default async function AdminDatesPage() {
                 <span>
                   {rangeLabel(b)}, {b.startDate.slice(0, 4)}
                   {b.note && <span className="text-muted"> · {b.note}</span>}
+                  {!b.blocking && (
+                    <Badge tone="gold" className="ml-2">
+                      Not a blocker
+                    </Badge>
+                  )}
                 </span>
                 <ActionButton action={deleteBlackout.bind(null, b.id)} variant="quiet" size="sm">
                   Remove

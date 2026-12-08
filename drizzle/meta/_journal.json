@@ -29,6 +29,13 @@
       "when": 1796752999599,
       "tag": "0003_cover_photo_credit",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796754237480,
+      "tag": "0004_blackout_blocking",
+      "breakpoints": true
     }
   ]
 }
