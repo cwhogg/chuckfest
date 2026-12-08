@@ -38,7 +38,7 @@ import { eq } from 'drizzle-orm'
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { dateOptions, members, notifications, permitAttempts, sessions, tripYears } from '@/db/schema'
-import { safeNextPath } from '@/lib/site-url'
+import { safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
 import { addMonths, isClockTime, permitOpensAt } from '@/lib/permits'
 import { emailLinkPath, verifyEmailLink } from '@/server/links'
 import { friendlyError } from '@/server/result'
@@ -133,6 +133,21 @@ describe('sign-in links', () => {
     expect(safeNextPath('/dates')).toBe('/dates')
     expect(safeNextPath('/sites/abc?x=1')).toBe('/sites/abc?x=1')
     for (const bad of ['//evil.example', '/\\evil.example', 'https://evil.example', 'dates', '', null, undefined]) expect(safeNextPath(bad)).toBe('/')
+  })
+
+  it('accepts sign-in on the custom domain and on the extra addresses listed', () => {
+    vi.stubEnv('APP_URL', 'https://www.trip.example')
+    vi.stubEnv('VERCEL_PROJECT_PRODUCTION_URL', 'trip.example')
+    vi.stubEnv('EXTRA_TRUSTED_ORIGINS', 'https://old.example/, not-a-url, http://plain.example')
+    try {
+      expect(siteOrigin()).toBe('https://www.trip.example')
+      const origins = trustedOrigins()
+      expect(origins).toEqual(expect.arrayContaining(['https://www.trip.example', 'https://trip.example', 'https://old.example']))
+      expect(origins).not.toContain('not-a-url')
+      expect(origins).not.toContain('http://plain.example')
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('replacing a personal link signs the member out everywhere', async () => {
