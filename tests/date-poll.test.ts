@@ -21,7 +21,7 @@ import type { Db } from '@/db'
 import { weekday } from '@/lib/dates'
 import { createTrip, getActiveTrip, getDatePoll } from '@/server/trips'
 import { getTodos } from '@/server/dashboard'
-import { importBlackouts, makeDateOptions } from '@/app/(app)/admin/actions'
+import { addBlackout, importBlackouts, makeDateOptions } from '@/app/(app)/admin/actions'
 import { lockDateOption, respondToDate, unlockTripDates } from '@/app/(app)/dates/actions'
 
 const form = (fields: Record<string, string>) => {
@@ -76,6 +76,30 @@ describe('setting up the poll', () => {
     expect(starts).toHaveLength(11)
     expect(starts).not.toContain('2027-06-30') // ends on July 4
     expect(starts).not.toContain('2027-07-07') // runs through July 10 and 11
+  })
+
+  it('adds one blackout from the calendar and says what it affects', async () => {
+    expect(await addBlackout(form({ startDate: '2027-07-10', endDate: '2027-07-12', note: 'a wedding' }))).toEqual({
+      ok: true,
+      data: 'Added Jul 10 – 12, 2027 (3 days). Windows that touch it will be left out when you generate date options.',
+    })
+    await makeDateOptions(form(DEFAULTS))
+    expect((await getDatePoll(tripId, admin.id)).options).toHaveLength(12)
+    // A new blackout does not change options that already exist; it says how many it touches.
+    expect(await addBlackout(form({ startDate: '2027-07-04', endDate: '' }))).toEqual({
+      ok: true,
+      data: 'Added Jul 4, 2027 (1 day). 1 of the 12 current date options touches these dates. Regenerate the options to drop it.',
+    })
+    expect(await addBlackout(form({ startDate: '2027-09-20', endDate: '2027-09-21' }))).toMatchObject({ ok: true, data: expect.stringContaining('None of the current date options') })
+    expect(await addBlackout(form({ startDate: '2027-07-04', endDate: '2027-07-04' }))).toEqual({ ok: false, error: 'Jul 4 is already blacked out.' })
+    expect(await addBlackout(form({ startDate: '', endDate: '' }))).toEqual({ ok: false, error: 'Pick a start date on the calendar.' })
+    expect(await addBlackout(form({ startDate: '2026-07-10', endDate: '' }))).toEqual({
+      ok: true,
+      data: 'Added Jul 10, 2026 (1 day). Check the year: these dates are not in 2027, so they will not affect Chuckfest 2027.',
+    })
+    as(ann)
+    expect(await addBlackout(form({ startDate: '2027-08-01', endDate: '2027-08-02' }))).toEqual({ ok: false, error: 'Admins only' })
+    as(admin)
   })
 
   it('only an admin can generate options, and bad input is refused', async () => {
