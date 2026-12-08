@@ -39,6 +39,7 @@ import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { dateOptions, members, notifications, permitAttempts, sessions, tripYears } from '@/db/schema'
 import { safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
+import { requestSignInLink } from '@/lib/sign-in-request'
 import { addMonths, isClockTime, permitOpensAt } from '@/lib/permits'
 import { emailLinkPath, verifyEmailLink } from '@/server/links'
 import { friendlyError } from '@/server/result'
@@ -148,6 +149,19 @@ describe('sign-in links', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  it('the sign-in form always gets an answer, even when the request fails or hangs', async () => {
+    expect(await requestSignInLink(async () => ({ error: null }))).toBe('sent')
+    // Unknown address or bad input: do not reveal who is on the roster.
+    expect(await requestSignInLink(async () => ({ error: { status: 400 } }))).toBe('sent')
+    expect(await requestSignInLink(async () => ({ error: { status: 404 } }))).toBe('sent')
+    expect(await requestSignInLink(async () => ({ error: { status: 500 } }))).toBe('error')
+    expect(await requestSignInLink(async () => ({ error: {} }))).toBe('error')
+    // The browser could not reach the site at all (for example, the address has moved).
+    expect(await requestSignInLink(() => Promise.reject(new TypeError('Failed to fetch')))).toBe('error')
+    // The request never comes back.
+    expect(await requestSignInLink(() => new Promise(() => {}), 20)).toBe('error')
   })
 
   it('replacing a personal link signs the member out everywhere', async () => {
