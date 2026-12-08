@@ -1,13 +1,14 @@
 import type { Metadata, Viewport } from 'next'
-import { Fraunces, Inter } from 'next/font/google'
+import { National_Park, Public_Sans } from 'next/font/google'
 import './globals.css'
 import { siteOrigin } from '@/lib/site-url'
 
-const inter = Inter({ variable: '--font-inter', subsets: ['latin'] })
-const fraunces = Fraunces({ variable: '--font-fraunces', subsets: ['latin'], weight: ['500', '600', '700'] })
+// Display: National Park, drawn from the routed-wood lettering on park trail signs. Text: Public Sans.
+const display = National_Park({ variable: '--font-national-park', subsets: ['latin'] })
+const body = Public_Sans({ variable: '--font-public-sans', subsets: ['latin'] })
 
 const PREVIEW_IMAGE = {
-  url: '/media/landing-og?v=1',
+  url: '/media/landing-og?v=2',
   width: 1200,
   height: 630,
   alt: 'Chuckfest, the annual backpacking trip: a portrait of Chuck beside a tent under a Sierra ridge at night.',
@@ -29,11 +30,11 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image', images: [PREVIEW_IMAGE] },
 }
 
-export const viewport: Viewport = { themeColor: '#faf6f0' }
+export const viewport: Viewport = { themeColor: '#f6f5f0' }
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={`${inter.variable} ${fraunces.variable} h-full antialiased`}>
+    <html lang="en" className={`${body.variable} ${display.variable} h-full antialiased`}>
       <body className="min-h-full">{children}</body>
     </html>
   )

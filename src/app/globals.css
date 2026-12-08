@@ -1,25 +1,26 @@
 @import "tailwindcss";
 
-/* Chuckfest palette: paper, bark and pine, with lake blue and ember accents. */
+/* Chuckfest palette: granite, spruce and trail-sign yellow, with lake blue and ember accents.
+   (`bark` is the heading color; the name is from the earlier brown palette.) */
 @theme {
-  --color-paper: #faf6f0;
-  --color-card: #fffdf9;
-  --color-line: #e8dcc8;
-  --color-ink: #3d352e;
-  --color-muted: #7a7067;
-  --color-bark: #5c4033;
-  --color-pine: #2f5d3a;
-  --color-pine-soft: #e8f0e6;
-  --color-night: #14291c;
-  --color-lake: #3b6e8f;
-  --color-lake-soft: #e4eef4;
-  --color-gold: #c9a227;
-  --color-gold-soft: #f5e6c8;
-  --color-ember: #b5502b;
-  --color-ember-soft: #f7e3da;
+  --color-paper: #f6f5f0;
+  --color-card: #fdfdfb;
+  --color-line: #dedcd2;
+  --color-ink: #1c241f;
+  --color-muted: #647068;
+  --color-bark: #14231b;
+  --color-pine: #1f5135;
+  --color-pine-soft: #e4eee7;
+  --color-night: #0f2019;
+  --color-lake: #24678a;
+  --color-lake-soft: #e2eef4;
+  --color-gold: #f2b01e;
+  --color-gold-soft: #fbecc2;
+  --color-ember: #bd4429;
+  --color-ember-soft: #f9e3dc;
 
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+  --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-national-park), ui-sans-serif, system-ui, sans-serif;
 }
 
 /* In a layer, so utility classes (e.g. text-card on a heading) can override these. */
@@ -37,7 +38,7 @@
   h1, h2, h3 {
     font-family: var(--font-display);
     color: var(--color-bark);
-    letter-spacing: -0.01em;
+    letter-spacing: -0.015em;
   }
 
   :focus-visible {
