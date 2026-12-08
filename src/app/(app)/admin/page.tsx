@@ -41,7 +41,7 @@ export default async function AdminTripPage() {
   return (
     <div className="space-y-6">
       <section>
-        <h1 className="text-2xl font-semibold">ChuckFest {trip.year}</h1>
+        <h1 className="text-2xl font-semibold">Chuckfest {trip.year}</h1>
         <ol className="mt-3 grid gap-2 sm:grid-cols-7">
           {TRIP_STAGES.map((s, i) => (
             <li key={s}>

@@ -38,7 +38,7 @@ export async function updateSite(actorId: string, id: string, patch: Partial<Sit
   await audit(actorId, 'site.update', { siteId: id, fields: Object.keys(patch) })
 }
 
-/** Past ChuckFest trips that went to this site. */
+/** Past Chuckfest trips that went to this site. */
 export async function visitsToSite(siteId: string) {
   return db.select({ year: pastTrips.year }).from(pastTrips).where(eq(pastTrips.siteId, siteId)).orderBy(desc(pastTrips.year))
 }

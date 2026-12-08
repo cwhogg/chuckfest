@@ -45,7 +45,7 @@ export default async function HomePage() {
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-sm font-semibold uppercase tracking-[0.12em] text-muted">ChuckFest {trip.year}</p>
+        <p className="text-sm font-semibold uppercase tracking-[0.12em] text-muted">Chuckfest {trip.year}</p>
         <h1 className="mt-1 text-3xl font-semibold">Hi, {member.name.split(' ')[0]}</h1>
       </div>
 

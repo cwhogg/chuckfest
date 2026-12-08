@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { authClient } from '@/lib/auth-client'
-import { Button, Field, inputClass } from '@/components/ui'
+import { Button, cn, inputClass } from '@/components/ui'
 
 export function LoginForm({ next }: { next: string }) {
   const [email, setEmail] = useState('')
@@ -22,30 +22,31 @@ export function LoginForm({ next }: { next: string }) {
 
   if (state === 'sent') {
     return (
-      <div className="mt-6 rounded-xl border border-line bg-card p-5">
-        <p className="font-semibold text-pine">Check your email</p>
-        <p className="mt-1 text-sm text-muted">
-          If {email} is on the ChuckFest roster, a sign-in link is on its way. It expires in 30 minutes.
+      <div className="mt-5 rounded-xl border-2 border-pine/30 bg-pine-soft p-5">
+        <p className="text-xl font-semibold text-pine">Check your email</p>
+        <p className="mt-1 text-[15px] text-ink/80">
+          If {email} is on the Chuckfest roster, a sign-in link is on its way. It expires in 30 minutes.
         </p>
       </div>
     )
   }
 
   return (
-    <form onSubmit={submit} className="mt-6 space-y-4">
-      <Field label="Email">
+    <form onSubmit={submit} className="mt-5 space-y-3">
+      <label className="block">
+        <span className="mb-1.5 block text-base font-semibold text-ink">Your email</span>
         <input
           type="email"
           required
           autoComplete="email"
           inputMode="email"
-          className={inputClass}
+          className={cn(inputClass, 'h-14 rounded-xl border-2 px-4 text-lg')}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
         />
-      </Field>
-      <Button type="submit" className="w-full" disabled={state === 'sending'}>
+      </label>
+      <Button type="submit" className="h-14 w-full rounded-xl bg-gold text-lg text-ink hover:bg-gold/90" disabled={state === 'sending'}>
         {state === 'sending' ? 'Sending…' : 'Email me a sign-in link'}
       </Button>
       {state === 'error' && <p className="text-sm text-ember">Something went wrong. Try again in a minute.</p>}

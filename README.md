@@ -1,6 +1,6 @@
-# ChuckFest
+# Chuckfest
 
-Planning app for the annual ChuckFest backpacking trip: date poll, site voting on a map with fire and smoke layers, permit-day plan with alarms, lottery tracker, attendance, gear, rides, and trip history.
+Planning app for the annual Chuckfest backpacking trip: date poll, site voting on a map with fire and smoke layers, permit-day plan with alarms, lottery tracker, attendance, gear, rides, and trip history.
 
 Stack: Next.js 16 (App Router, server actions) on Vercel, Neon Postgres via Drizzle, Better Auth (magic links + personal links), Resend email, optional Twilio SMS, Leaflet maps.
 

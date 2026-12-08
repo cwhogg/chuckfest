@@ -17,7 +17,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
       <header className="sticky top-0 z-[1000] border-b border-line bg-paper/95 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4">
           <Link href="/" className="font-display text-xl font-semibold text-bark">
-            ChuckFest
+            Chuckfest
           </Link>
           <TopNav />
           <div className="flex items-center gap-2">

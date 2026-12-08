@@ -4,6 +4,8 @@ import { BellRing, CalendarCheck, Map, Mountain, Tent, Users } from 'lucide-reac
 import { requireMember } from '@/server/session'
 import { listPastTrips, memberStats } from '@/server/history'
 import { listSites, listIdeas } from '@/server/sites'
+import { getActiveTrip } from '@/server/trips'
+import { countWord } from '@/lib/words'
 import { ButtonLink } from '@/components/ui'
 
 export const metadata = { title: 'Welcome' }
@@ -33,7 +35,7 @@ const FEATURES = [
   },
   {
     icon: Mountain,
-    title: 'Every ChuckFest, kept',
+    title: 'Every Chuckfest, kept',
     body: 'Past trips, who went, and everyone’s miles, feet climbed and attendance streak.',
   },
   {
@@ -45,7 +47,8 @@ const FEATURES = [
 
 export default async function WelcomePage() {
   const member = await requireMember()
-  const [trips, sites, ideas] = await Promise.all([listPastTrips(), listSites(), listIdeas()])
+  const [trips, sites, ideas, activeTrip] = await Promise.all([listPastTrips(), listSites(), listIdeas(), getActiveTrip()])
+  const nextYear = activeTrip?.year ?? (trips[0]?.trip.year ?? new Date().getFullYear()) + 1
   const chronological = [...trips].sort((a, b) => a.trip.year - b.trip.year)
   const stats = memberStats(trips)
   const trailMiles = Math.round(trips.reduce((sum, t) => sum + (t.trip.hikeMiles ?? 0) * 2, 0))
@@ -62,7 +65,7 @@ export default async function WelcomePage() {
         <div className="relative mx-auto grid max-w-5xl items-center gap-8 px-4 pb-28 pt-10 sm:grid-cols-[1.3fr_1fr] sm:pb-36 sm:pt-16">
           <div>
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-gold-soft">Since {firstYear} · The Sierra Nevada</p>
-            <h1 className="mt-3 text-5xl font-semibold leading-none text-card sm:text-7xl">ChuckFest</h1>
+            <h1 className="mt-3 text-5xl font-semibold leading-none text-card sm:text-7xl">Chuckfest</h1>
             <p className="mt-4 max-w-md text-lg text-card/85">
               {trips.length} summers in the high country, one crew. This is the new home for planning the next one, from &ldquo;when are we going?&rdquo; to permits in
               hand.
@@ -87,7 +90,7 @@ export default async function WelcomePage() {
 
       <main className="mx-auto max-w-5xl space-y-16 px-4 pb-16">
         {/* By the numbers */}
-        <section aria-label="ChuckFest by the numbers" className="relative z-10 -mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <section aria-label="Chuckfest by the numbers" className="relative z-10 -mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             [String(trips.length), 'trips since ' + firstYear],
             [String(stats.length), 'friends have come'],
@@ -104,7 +107,7 @@ export default async function WelcomePage() {
         {/* The trips */}
         <section aria-labelledby="trips-heading">
           <h2 id="trips-heading" className="text-3xl font-semibold">
-            Six summers, climbing higher
+            {countWord(trips.length, { capital: true })} summers, climbing higher
           </h2>
           <p className="mt-2 max-w-2xl text-muted">
             From the sequoias of Redwood Canyon to Cottonwood Lakes above 11,000 ft. Camps have trended higher almost every year.
@@ -151,7 +154,7 @@ export default async function WelcomePage() {
           <img src="/media/chuck1" alt="Chuck, smiling" className="mx-auto aspect-square w-52 rounded-full sm:w-64" />
           <div>
             <h2 id="year-heading" className="text-3xl font-semibold">
-              How a ChuckFest year works
+              How a Chuckfest year works
             </h2>
             <ol className="mt-4 space-y-3">
               {[
@@ -176,7 +179,7 @@ export default async function WelcomePage() {
         <section className="grid items-center gap-6 rounded-2xl bg-pine p-6 text-card sm:grid-cols-[auto_1fr] sm:p-10">
           <img src="/media/chuck3" alt="Chuck, raising a glass" className="mx-auto w-40 rotate-[-3deg] rounded-sm border-[6px] border-card shadow-lg sm:w-48" />
           <div>
-            <h2 className="text-3xl font-semibold text-card">Here&apos;s to ChuckFest {(trips[0]?.trip.year ?? 2025) + 2}</h2>
+            <h2 className="text-3xl font-semibold text-card">Here&apos;s to Chuckfest {nextYear}</h2>
             <p className="mt-2 max-w-lg text-card/85">
               {isAdmin
                 ? 'You’re one of the admins. Look around, try every button, and tell Chris what’s confusing. Nothing reaches the group until we launch.'

@@ -15,10 +15,10 @@ export async function sendTestToMe() {
     const results = await deliver(
       me,
       {
-        subject: 'ChuckFest test message',
-        html: emailLayout({ heading: 'It works', body: '<p>This is a test from the ChuckFest admin page.</p>' }),
-        text: 'This is a test from the ChuckFest admin page.',
-        sms: 'ChuckFest: test message from the admin page.',
+        subject: 'Chuckfest test message',
+        html: emailLayout({ heading: 'It works', body: '<p>This is a test from the Chuckfest admin page.</p>' }),
+        text: 'This is a test from the Chuckfest admin page.',
+        sms: 'Chuckfest: test message from the admin page.',
       },
       'test',
       `test:${me.id}:${Date.now()}`,

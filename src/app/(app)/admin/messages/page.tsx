@@ -32,7 +32,7 @@ export default async function AdminMessagesPage() {
               {on && <span className="text-muted">· {desc}</span>}
             </li>
           ))}
-          <li className="text-muted">Sender: {process.env.RESEND_FROM_EMAIL || 'ChuckFest <onboarding@resend.dev> (Resend test sender)'}</li>
+          <li className="text-muted">Sender: {process.env.RESEND_FROM_EMAIL || 'Chuckfest <onboarding@resend.dev> (Resend test sender)'}</li>
         </ul>
         <p className="mt-2 text-xs text-muted">These are set as environment variables in Vercel.</p>
         <div className="mt-3">

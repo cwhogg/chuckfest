@@ -18,7 +18,7 @@ function build(heading: string, paragraphs: string[], cta: { label: string; url:
     subject: heading,
     html: emailLayout({ heading, body: paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join(''), cta }),
     text: `${paragraphs.join('\n\n')}\n\n${cta.label}: ${cta.url}`,
-    sms: `ChuckFest: ${sms} ${cta.url}`,
+    sms: `Chuckfest: ${sms} ${cta.url}`,
   }
 }
 
@@ -34,7 +34,7 @@ export function pollInvite(kind: PollKind, year: number, deadline: string | null
   const c = POLL_COPY[kind]
   const by = deadline ? ` by ${deadline}` : ''
   return build(
-    `ChuckFest ${year}: ${c.ask}`,
+    `Chuckfest ${year}: ${c.ask}`,
     [`It's time to ${c.ask}${by}. It takes about a minute.`],
     { label: c.cta, url },
     `time to ${c.ask}${by}. One tap:`,
@@ -45,7 +45,7 @@ export function pollNudge(kind: PollKind, year: number, deadline: string, url: s
   const c = POLL_COPY[kind]
   return build(
     `Reminder: ${c.ask} by ${deadline}`,
-    [`We're still missing your answer for ChuckFest ${year}. Please ${c.ask} by ${deadline}.`],
+    [`We're still missing your answer for Chuckfest ${year}. Please ${c.ask} by ${deadline}.`],
     { label: c.cta, url },
     `reminder to ${c.ask} by ${deadline}.`,
   )
@@ -85,12 +85,12 @@ export function lotteryReminder(name: string, closesOn: string, url: string): Me
 
 export function decisionLocked(kind: 'dates' | 'site' | 'permit', year: number, detail: string, url: string): Message {
   const what = { dates: 'Dates are set', site: "We've picked a site", permit: 'Permit secured' }[kind]
-  return build(`ChuckFest ${year}: ${what}`, [`${what}: ${detail}.`], { label: 'See the trip', url }, `${what}: ${detail}.`)
+  return build(`Chuckfest ${year}: ${what}`, [`${what}: ${detail}.`], { label: 'See the trip', url }, `${what}: ${detail}.`)
 }
 
 export function preTripBriefing(year: number, siteName: string, dates: { startDate: string; endDate: string }, url: string): Message {
   return build(
-    `ChuckFest ${year} is one week out`,
+    `Chuckfest ${year} is one week out`,
     [`${siteName}, ${rangeLabel(dates)}. Check the logistics page for the trailhead, rides and gear list.`],
     { label: 'Trip logistics', url },
     `one week to go! ${siteName}, ${rangeLabel(dates)}. Logistics, rides and gear:`,

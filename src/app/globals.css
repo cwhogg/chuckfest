@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* ChuckFest palette: paper, bark and pine, with lake blue and ember accents. */
+/* Chuckfest palette: paper, bark and pine, with lake blue and ember accents. */
 @theme {
   --color-paper: #faf6f0;
   --color-card: #fffdf9;
