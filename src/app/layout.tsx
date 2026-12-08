@@ -8,10 +8,10 @@ const display = National_Park({ variable: '--font-national-park', subsets: ['lat
 const body = Public_Sans({ variable: '--font-public-sans', subsets: ['latin'] })
 
 const PREVIEW_IMAGE = {
-  url: '/media/landing-og?v=2',
+  url: '/media/landing-og?v=3',
   width: 1200,
   height: 630,
-  alt: 'Chuckfest, the annual backpacking trip: a portrait of Chuck beside a tent under a Sierra ridge at night.',
+  alt: 'Chuckfest, the annual backpacking trip: a lit tent among pines under a crescent moon and a Sierra ridge at night.',
 }
 
 export const metadata: Metadata = {

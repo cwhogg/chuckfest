@@ -132,6 +132,9 @@ describe('the activity screen', () => {
     const withChecks = await getActivity(trip, { includeChecks: true })
     expect(withChecks.entries.filter((e) => e.automated).map((e) => e.what)).toEqual(['Signed in with a personal link by an automated check'])
     expect(withChecks.hiddenChecks).toBe(0)
+    // Changes made for an admin from chat are marked as such.
+    await db.insert(auditLog).values({ memberId: admin.id, action: 'blackouts.add', details: { count: 7, note: 'Entered for the admin from chat, Dec 8 2026' } })
+    expect((await getActivity(trip)).entries[0].what).toBe('Added 7 blackout date entries (done for you by Claude)')
     // What admins did is in the same log.
     expect(everyone.entries.map((e) => e.what)).toEqual(expect.arrayContaining(['Moved the stage to "Pick site"', 'Built the date options: 3 options', 'Started the trip year']))
   })
