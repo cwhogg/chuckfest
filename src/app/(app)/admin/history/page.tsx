@@ -62,6 +62,14 @@ export default async function AdminHistoryPage() {
             <input name="coverPhotoUrl" defaultValue={f('coverPhotoUrl')} className={inputClass} />
           </Field>
         </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Photo credit" hint="Only for a photo that is not ours, e.g. the photographer and license.">
+            <input name="coverPhotoCredit" defaultValue={f('coverPhotoCredit')} className={inputClass} />
+          </Field>
+          <Field label="Photo credit link">
+            <input name="coverPhotoCreditUrl" defaultValue={f('coverPhotoCreditUrl')} className={inputClass} />
+          </Field>
+        </div>
         <Field label="Notes">
           <textarea name="notes" rows={2} defaultValue={f('notes')} className={`${inputClass} h-auto py-2`} />
         </Field>
