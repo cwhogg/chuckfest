@@ -28,8 +28,12 @@ export function AttendancePicker({ current }: { current: Attendance | null }) {
               start(async () => {
                 setError(null)
                 setValue(o.value)
-                const res = await setMyAttendance(o.value)
-                if (!res.ok) setError(res.error)
+                try {
+                  const res = await setMyAttendance(o.value)
+                  if (!res.ok) setError(res.error)
+                } catch {
+                  setError('Not saved. Reload the page and try again.')
+                }
               })
             }
             className={cn('h-12 rounded-xl border text-[15px] font-semibold', value === o.value ? o.on : 'border-line bg-card text-ink hover:bg-paper')}

@@ -112,15 +112,18 @@ export async function makeDateOptions(formData: FormData) {
     if (!from || !to || from > to) throw new Error('Pick a valid date range')
     if (!(startWeekday >= 0 && startWeekday <= 6) || !(nights >= 1 && nights <= 10)) throw new Error('Check the start day and trip length')
     const [{ n: existing }] = await db.select({ n: sql<number>`count(*)::int` }).from(dateOptions).where(eq(dateOptions.tripYearId, t.id))
-    if (existing > 0 && formData.get('confirmReplace') !== 'on') throw new Error('Tick the box to confirm replacing the current options and answers.')
-    const n = await generateDateOptions(admin.id, t.id, { from, to, startWeekday, nights })
+    if (existing > 0 && formData.get('confirmReplace') !== 'on') throw new Error('Tick the box to confirm rebuilding the options.')
+    const made = await generateDateOptions(admin.id, t.id, { from, to, startWeekday, nights })
+    const n = made.count
     // Generating the windows is what opens the poll, so the stage moves with it.
     const opened = n > 0 && t.stage === 'kickoff'
     if (opened) await setStage(admin.id, t.id, 'dates')
     all()
+    const plural = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`
     return [
-      `${n} date options created.`,
-      existing > 0 ? 'Existing answers were cleared.' : '',
+      existing > 0 ? `${plural(n, 'date option')} in the poll now.` : `${plural(n, 'date option')} created.`,
+      existing > 0 ? `Kept ${made.kept} with their answers, added ${made.added}, removed ${made.removed}.` : '',
+      made.answersLost > 0 ? `${plural(made.answersLost, 'answer')} went with the removed options; they are recorded in the audit log.` : '',
       opened ? 'The poll is open: the stage moved to "Pick dates". Invite everyone from the Trip tab.' : '',
     ]
       .filter(Boolean)

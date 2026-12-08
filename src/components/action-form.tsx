@@ -31,9 +31,14 @@ export function ActionForm({
     const submitter = (e.nativeEvent as SubmitEvent).submitter
     const data = new FormData(form, submitter instanceof HTMLButtonElement && submitter.name ? submitter : undefined)
     start(async () => {
-      const result = await action(data)
-      setState(result)
-      if (result.ok && resetOnSuccess) form.reset()
+      try {
+        const result = await action(data)
+        setState(result)
+        if (result.ok && resetOnSuccess) form.reset()
+      } catch {
+        // The request never reached the site: the connection dropped or the page is out of date.
+        setState({ ok: false, error: 'Not saved. Reload the page and try again. What you typed is still here.' })
+      }
     })
   }
 

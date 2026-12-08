@@ -126,8 +126,11 @@ export default async function AdminDatesPage() {
 
         {poll.options.length > 0 ? (
           <details className="mt-5 border-t border-line pt-3 text-sm">
-            <summary className="cursor-pointer font-semibold text-lake">Replace every option with a new set</summary>
-            <p className="mt-2 text-muted">This removes all {poll.options.length} options and everyone&apos;s answers, then builds a fresh set that skips the blackout dates.</p>
+            <summary className="cursor-pointer font-semibold text-lake">Rebuild the set from a date range</summary>
+            <p className="mt-2 text-muted">
+              Builds one option per week in the range, skipping blackout dates. Options that are still in the new set keep their answers. Options that are not
+              in it are removed, along with the answers given for them.
+            </p>
           <ActionForm action={makeDateOptions} className="mt-3 grid grid-cols-2 gap-3">
             <Field label="From">
               <input type="date" name="from" defaultValue={`${trip.year}-06-01`} className={inputClass} />
@@ -150,12 +153,12 @@ export default async function AdminDatesPage() {
             {poll.options.length > 0 && (
               <label className="col-span-2 flex items-center gap-2 text-sm">
                 <input type="checkbox" name="confirmReplace" className="h-4 w-4 accent-ember" />
-                Replace the current options and clear everyone&apos;s answers
+                Rebuild the set. Options that drop out lose their answers.
               </label>
             )}
             <div className="col-span-2">
               <Button type="submit" size="sm">
-                {poll.options.length ? 'Regenerate options' : 'Generate options'}
+                {poll.options.length ? 'Rebuild options' : 'Generate options'}
               </Button>
             </div>
           </ActionForm>
@@ -186,12 +189,12 @@ export default async function AdminDatesPage() {
             {poll.options.length > 0 && (
               <label className="col-span-2 flex items-center gap-2 text-sm">
                 <input type="checkbox" name="confirmReplace" className="h-4 w-4 accent-ember" />
-                Replace the current options and clear everyone&apos;s answers
+                Rebuild the set. Options that drop out lose their answers.
               </label>
             )}
             <div className="col-span-2">
               <Button type="submit" size="sm">
-                {poll.options.length ? 'Regenerate options' : 'Generate options'}
+                {poll.options.length ? 'Rebuild options' : 'Generate options'}
               </Button>
             </div>
           </ActionForm>

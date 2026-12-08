@@ -15,6 +15,8 @@ export function DateChoice({ optionId, mine, disabled }: { optionId: string; min
   const [optimistic, setOptimistic] = useOptimistic(mine)
   const [, start] = useTransition()
   const [error, setError] = useState<string | null>(null)
+  // Shown after an answer has been stored, so nobody has to wonder whether a tap counted.
+  const [saved, setSaved] = useState(false)
 
   return (
     <div>
@@ -29,9 +31,16 @@ export function DateChoice({ optionId, mine, disabled }: { optionId: string; min
             onClick={() =>
               start(async () => {
                 setError(null)
+                setSaved(false)
                 setOptimistic(c.value)
-                const res = await respondToDate(optionId, c.value)
-                if (!res.ok) setError(res.error)
+                try {
+                  const res = await respondToDate(optionId, c.value)
+                  if (res.ok) setSaved(true)
+                  else setError(res.error)
+                } catch {
+                  // The request never reached the site (connection dropped, or the page is out of date).
+                  setError('Not saved. Reload the page and try again.')
+                }
               })
             }
             className={cn(
@@ -43,7 +52,9 @@ export function DateChoice({ optionId, mine, disabled }: { optionId: string; min
           </button>
         ))}
       </div>
-      {error && <p className="mt-1 text-xs text-ember">{error}</p>}
+      <p className="mt-1 min-h-4 text-xs" aria-live="polite">
+        {error ? <span className="font-semibold text-ember">{error}</span> : saved ? <span className="font-semibold text-pine">✓ Saved</span> : null}
+      </p>
     </div>
   )
 }

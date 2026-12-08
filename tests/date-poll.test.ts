@@ -16,8 +16,10 @@ vi.mock('@/server/session', () => ({
 }))
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
 
+import { desc, eq } from 'drizzle-orm'
 import { freshDb, seedMember } from './db'
 import type { Db } from '@/db'
+import { auditLog } from '@/db/schema'
 import { weekday } from '@/lib/dates'
 import { createTrip, getActiveTrip, getDatePoll, listBlackouts } from '@/server/trips'
 import { getTodos } from '@/server/dashboard'
@@ -220,21 +222,44 @@ describe('setting up the poll', () => {
     expect(await makeDateOptions(form({ ...DEFAULTS, nights: '0' }))).toEqual({ ok: false, error: 'Check the start day and trip length' })
   })
 
-  it('regenerating needs the confirmation box and clears everyone\'s answers', async () => {
+  it('rebuilding the options keeps the answers for every option that is still in the set', async () => {
     await makeDateOptions(form(DEFAULTS))
-    const first = (await getDatePoll(tripId, admin.id)).options[0]
+    const before = (await getDatePoll(tripId, admin.id)).options
     as(ann)
-    await respondToDate(first.id, 'yes')
+    await respondToDate(before[0].id, 'yes') // Jun 2 – 6
+    await respondToDate(before[5].id, 'maybe') // Jul 7 – 11
     as(admin)
-    expect(await makeDateOptions(form(DEFAULTS))).toEqual({
-      ok: false,
-      error: 'Tick the box to confirm replacing the current options and answers.',
+    expect(await makeDateOptions(form(DEFAULTS))).toEqual({ ok: false, error: 'Tick the box to confirm rebuilding the options.' })
+
+    // Same range again: nothing changes and nothing is lost.
+    expect(await makeDateOptions(form({ ...DEFAULTS, confirmReplace: 'on' }))).toEqual({
+      ok: true,
+      data: '13 date options in the poll now. Kept 13 with their answers, added 0, removed 0.',
     })
-    expect((await getDatePoll(tripId, ann.id)).options[0].yes).toBe(1)
-    expect(await makeDateOptions(form({ ...DEFAULTS, confirmReplace: 'on' }))).toMatchObject({ ok: true })
-    const after = await getDatePoll(tripId, ann.id)
-    expect(after.options.every((o) => o.yes + o.maybe + o.no === 0)).toBe(true)
-    expect(after.missing).toHaveLength(3)
+    let after = await getDatePoll(tripId, ann.id)
+    expect(after.options.map((o) => o.id)).toEqual(before.map((o) => o.id))
+    expect(after.options[0]).toMatchObject({ yes: 1, mine: 'yes' })
+    expect(after.options[5]).toMatchObject({ maybe: 1, mine: 'maybe' })
+
+    // A blackout takes Jul 7 – 11 out; Ann's answer to it goes, and is written down first.
+    await addBlackout(form({ startDate: '2027-07-10', endDate: '2027-07-10', note: 'a wedding' }))
+    expect(await makeDateOptions(form({ ...DEFAULTS, confirmReplace: 'on' }))).toEqual({
+      ok: true,
+      data: '12 date options in the poll now. Kept 12 with their answers, added 0, removed 1. 1 answer went with the removed options; they are recorded in the audit log.',
+    })
+    after = await getDatePoll(tripId, ann.id)
+    expect(after.options[0]).toMatchObject({ startDate: '2027-06-02', yes: 1, mine: 'yes' })
+    expect(after.options.some((o) => o.startDate === '2027-07-07')).toBe(false)
+    const [entry] = await db.select().from(auditLog).where(eq(auditLog.action, 'dates.generate')).orderBy(desc(auditLog.createdAt)).limit(1)
+    expect(entry.details).toMatchObject({
+      removed: [{ startDate: '2027-07-07', endDate: '2027-07-11' }],
+      removedAnswers: [{ memberId: ann.id, startDate: '2027-07-07', status: 'maybe' }],
+    })
+
+    // Removing one option by hand records its answers the same way.
+    await removeDateOptionByHand(before[0].id)
+    const [removal] = await db.select().from(auditLog).where(eq(auditLog.action, 'dates.remove_option'))
+    expect(removal.details).toMatchObject({ removedAnswers: [{ memberId: ann.id, startDate: '2027-06-02', status: 'yes' }] })
   })
 })
 
