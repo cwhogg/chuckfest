@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import { authClient } from '@/lib/auth-client'
-import { Button, cn, inputClass } from '@/components/ui'
 
 export function LoginForm({ next }: { next: string }) {
   const [email, setEmail] = useState('')
@@ -22,9 +21,9 @@ export function LoginForm({ next }: { next: string }) {
 
   if (state === 'sent') {
     return (
-      <div className="mt-5 rounded-xl border-2 border-pine/30 bg-pine-soft p-5">
-        <p className="text-xl font-semibold text-pine">Check your email</p>
-        <p className="mt-1 text-[15px] text-ink/80">
+      <div className="mt-7 max-w-md rounded-xl border border-card/25 bg-card/10 p-5">
+        <p className="font-display text-2xl font-bold text-gold">Check your email</p>
+        <p className="mt-1.5 text-[17px] text-card/85">
           If {email} is on the Chuckfest roster, a sign-in link is on its way. It expires in 30 minutes.
         </p>
       </div>
@@ -32,24 +31,28 @@ export function LoginForm({ next }: { next: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="mt-5 space-y-3">
+    <form onSubmit={submit} className="mt-7 max-w-md space-y-3">
       <label className="block">
-        <span className="mb-1.5 block text-base font-semibold text-ink">Your email</span>
+        <span className="mb-2 block text-base font-semibold text-card">Your email</span>
         <input
           type="email"
           required
           autoComplete="email"
           inputMode="email"
-          className={cn(inputClass, 'h-14 rounded-xl border-2 px-4 text-lg')}
+          className="h-16 w-full rounded-xl border-2 border-transparent bg-card px-5 text-xl text-ink placeholder:text-muted/70 focus:border-gold focus:outline-none"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
         />
       </label>
-      <Button type="submit" className="h-14 w-full rounded-xl bg-gold text-lg text-ink hover:bg-gold/90" disabled={state === 'sending'}>
+      <button
+        type="submit"
+        disabled={state === 'sending'}
+        className="h-16 w-full rounded-xl bg-gold font-display text-xl font-bold text-night transition-colors hover:bg-[#ffc543] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-gold disabled:opacity-60"
+      >
         {state === 'sending' ? 'Sending…' : 'Email me a sign-in link'}
-      </Button>
-      {state === 'error' && <p className="text-sm text-ember">Something went wrong. Try again in a minute.</p>}
+      </button>
+      {state === 'error' && <p className="text-[15px] text-ember-soft">Something went wrong. Try again in a minute.</p>}
     </form>
   )
 }

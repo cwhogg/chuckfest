@@ -1,8 +1,8 @@
 // Regenerates the tent icon set in src/app (from src/app/icon.svg) and the link-preview image.
 // The preview image includes a portrait of Chuck, so it is not kept in this public repo: it is
 // written to <outDir>/landing-og.jpg, then stored with `npx tsx scripts/upload-media.ts landing-og <file>`.
-// Needs three font files in <fontsDir>: fraunces-latin-600-normal.ttf, inter-latin-500-normal.ttf,
-// inter-latin-600-normal.ttf (from https://cdn.jsdelivr.net/fontsource/fonts/<family>@latest/<file>).
+// Needs three font files in <fontsDir>: national-park-latin-800-normal.ttf, public-sans-latin-500-normal.ttf,
+// public-sans-latin-600-normal.ttf (from https://cdn.jsdelivr.net/fontsource/fonts/<family>@latest/<file>).
 //   node scripts/make-brand-images.mjs . <fontsDir> <outDir> <portrait.png>
 import fs from 'node:fs'
 import path from 'node:path'
@@ -63,7 +63,7 @@ const stars = [
   [1010, 150, 1.6], [940, 52, 2], [1160, 196, 1.5], [540, 118, 1.5], [468, 44, 1.9], [1046, 26, 1.4],
   [324, 62, 1.5], [188, 34, 1.8], [84, 78, 1.4],
 ]
-  .map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#faf6f0" opacity="${0.45 + (r - 1.4) * 0.35}"/>`)
+  .map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#f6f5f0" opacity="${0.45 + (r - 1.4) * 0.35}"/>`)
   .join('')
 const s = 3.5
 const tentX = 700
@@ -71,33 +71,33 @@ const tentBase = 558
 const scene = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
 <defs>
   <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#12241a"/><stop offset=".6" stop-color="#244a31"/><stop offset="1" stop-color="#3a6b47"/>
+    <stop offset="0" stop-color="#0b1812"/><stop offset=".6" stop-color="#16382a"/><stop offset="1" stop-color="#2c5f44"/>
   </linearGradient>
   <radialGradient id="glow" cx="992" cy="352" r="420" gradientUnits="userSpaceOnUse">
-    <stop offset="0" stop-color="#e3bf4d" stop-opacity=".5"/><stop offset=".35" stop-color="#c9a227" stop-opacity=".17"/><stop offset="1" stop-color="#c9a227" stop-opacity="0"/>
+    <stop offset="0" stop-color="#f2b01e" stop-opacity=".5"/><stop offset=".35" stop-color="#f2b01e" stop-opacity=".17"/><stop offset="1" stop-color="#f2b01e" stop-opacity="0"/>
   </radialGradient>
   <radialGradient id="camp" cx="${tentX}" cy="${tentBase}" r="220" gradientUnits="userSpaceOnUse" gradientTransform="translate(0 ${tentBase * 0.72}) scale(1 .28)">
-    <stop offset="0" stop-color="#e3bf4d" stop-opacity=".42"/><stop offset="1" stop-color="#e3bf4d" stop-opacity="0"/>
+    <stop offset="0" stop-color="#f2b01e" stop-opacity=".42"/><stop offset="1" stop-color="#f2b01e" stop-opacity="0"/>
   </radialGradient>
 </defs>
 <rect width="${W}" height="${H}" fill="url(#sky)"/>
 <rect width="${W}" height="${H}" fill="url(#glow)"/>
 ${stars}
-<path d="M0 448 92 414 168 432 262 392 338 420 432 380 520 412 604 366 676 396 762 286 832 340 902 300 980 348 1062 270 1130 318 1200 284V${H}H0Z" fill="#3a6b47"/>
-<path d="M0 492 112 450 208 478 332 420 442 468 560 410 662 462 782 392 884 448 1002 380 1102 438 1200 398V${H}H0Z" fill="#284f33"/>
-<path d="M0 560C200 536 420 572 640 550 860 528 1040 556 1200 540V${H}H0Z" fill="#14291c"/>
+<path d="M0 448 92 414 168 432 262 392 338 420 432 380 520 412 604 366 676 396 762 286 832 340 902 300 980 348 1062 270 1130 318 1200 284V${H}H0Z" fill="#2c5f44"/>
+<path d="M0 492 112 450 208 478 332 420 442 468 560 410 662 462 782 392 884 448 1002 380 1102 438 1200 398V${H}H0Z" fill="#1c4530"/>
+<path d="M0 560C200 536 420 572 640 550 860 528 1040 556 1200 540V${H}H0Z" fill="#0f2019"/>
 <rect width="${W}" height="${H}" fill="url(#camp)"/>
-${pine(574, 558, 132, '#14291c')}${pine(616, 556, 90, '#14291c')}${pine(524, 560, 70, '#14291c')}
+${pine(574, 558, 132, '#0f2019')}${pine(616, 556, 90, '#0f2019')}${pine(524, 560, 70, '#0f2019')}
 <g transform="translate(${tentX - 32 * s} ${tentBase - 49 * s}) scale(${s})">
-  <path d="M32 15 27.8 8M32 15l4.2-7" fill="none" stroke="#faf6f0" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M32 15 53 49H11Z" fill="#faf6f0" stroke="#faf6f0" stroke-width="2.2" stroke-linejoin="round"/>
-  <path d="M32 26 42 49H22Z" fill="#14291c"/>
-  <path d="M32 26 27 49H22Z" fill="#e3bf4d" opacity=".9"/>
+  <path d="M32 15 27.8 8M32 15l4.2-7" fill="none" stroke="#f6f5f0" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M32 15 53 49H11Z" fill="#f6f5f0" stroke="#f6f5f0" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M32 26 42 49H22Z" fill="#0f2019"/>
+  <path d="M32 26 27 49H22Z" fill="#f2b01e" opacity=".9"/>
 </g>
 </svg>`
 const D = 372 // portrait medallion: a circular portrait with a gold ring
 const ring = Buffer.from(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${D + 24}" height="${D + 24}"><circle cx="${D / 2 + 12}" cy="${D / 2 + 12}" r="${D / 2 + 5}" fill="#14291c" stroke="#e3bf4d" stroke-width="7"/></svg>`,
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${D + 24}" height="${D + 24}"><circle cx="${D / 2 + 12}" cy="${D / 2 + 12}" r="${D / 2 + 5}" fill="#0f2019" stroke="#f2b01e" stroke-width="7"/></svg>`,
 )
 const portrait = await sharp(portraitFile).resize(D, D).png().toBuffer()
 const sceneBuf = await sharp(Buffer.from(scene))
@@ -111,18 +111,18 @@ const sceneBuf = await sharp(Buffer.from(scene))
 const font = (file) => fs.readFileSync(path.join(fontsDir, file))
 const el = (type, style, children) => ({ type, props: { style, children } })
 const text = new ImageResponse(
-  el('div', { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', padding: '84px 0 0 84px' }, [
-    el('div', { fontFamily: 'Inter', fontWeight: 600, fontSize: 24, letterSpacing: '0.18em', color: '#e3bf4d' }, 'EST. 2020'),
-    el('div', { fontFamily: 'Fraunces', fontWeight: 600, fontSize: 148, lineHeight: 1, letterSpacing: '-0.02em', color: '#fffdf9', marginTop: 14 }, 'Chuckfest'),
-    el('div', { fontFamily: 'Inter', fontWeight: 500, fontSize: 38, color: '#e8dcc8', marginTop: 22 }, 'The annual backpacking trip'),
+  el('div', { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', padding: '92px 0 0 84px' }, [
+    el('div', { fontFamily: 'Public Sans', fontWeight: 600, fontSize: 26, color: '#f2b01e' }, 'Est. 2020 in the Sierra Nevada'),
+    el('div', { fontFamily: 'National Park', fontWeight: 800, fontSize: 150, lineHeight: 1, letterSpacing: '-0.025em', color: '#fdfdfb', marginTop: 10 }, 'Chuckfest'),
+    el('div', { fontFamily: 'Public Sans', fontWeight: 500, fontSize: 38, color: '#d9ddd6', marginTop: 18 }, 'The annual backpacking trip'),
   ]),
   {
     width: W,
     height: H,
     fonts: [
-      { name: 'Fraunces', data: font('fraunces-latin-600-normal.ttf'), weight: 600, style: 'normal' },
-      { name: 'Inter', data: font('inter-latin-500-normal.ttf'), weight: 500, style: 'normal' },
-      { name: 'Inter', data: font('inter-latin-600-normal.ttf'), weight: 600, style: 'normal' },
+      { name: 'National Park', data: font('national-park-latin-800-normal.ttf'), weight: 800, style: 'normal' },
+      { name: 'Public Sans', data: font('public-sans-latin-500-normal.ttf'), weight: 500, style: 'normal' },
+      { name: 'Public Sans', data: font('public-sans-latin-600-normal.ttf'), weight: 600, style: 'normal' },
     ],
   },
 )
