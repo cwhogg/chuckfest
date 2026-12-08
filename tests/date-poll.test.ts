@@ -22,7 +22,7 @@ import type { Db } from '@/db'
 import { auditLog } from '@/db/schema'
 import { weekday } from '@/lib/dates'
 import { createTrip, getActiveTrip, getDatePoll, listBlackouts } from '@/server/trips'
-import { getTodos } from '@/server/dashboard'
+import { getDatePrompt, getTodos } from '@/server/dashboard'
 import {
   addBlackout,
   addDateOptionByHand,
@@ -328,6 +328,44 @@ describe('answering', () => {
     expect((await getTodos(open, ann.id)).map((t) => t.label)).toEqual(['Answer the last 3 date options'])
     for (const o of options.slice(10)) await respondToDate(o.id, 'yes')
     expect(await getTodos(open, ann.id)).toEqual([])
+  })
+})
+
+describe('the date picker on Home', () => {
+  it('leads Home while a member has dates to pick, and steps back once they have answered them all', async () => {
+    // Not shown before the poll is open.
+    expect(await getDatePrompt((await getActiveTrip())!, ann.id)).toBeNull()
+    await addBlackout(form({ startDate: '2027-06-10', endDate: '', note: 'Alex: Birthday', blocking: 'no' }))
+    await makeDateOptions(form({ from: '2027-06-01', to: '2027-06-20', startWeekday: '3', nights: '4' }))
+    const trip = (await getActiveTrip())!
+    let prompt = (await getDatePrompt(trip, ann.id))!
+    expect(prompt).toMatchObject({ answered: 0, total: 3, done: false, top: null })
+    expect(prompt.options.map((o) => [o.startDate, o.mine, o.notes.map((n) => n.note)])).toEqual([
+      ['2027-06-02', null, []],
+      ['2027-06-09', null, ['Alex: Birthday']],
+      ['2027-06-16', null, []],
+    ])
+
+    as(ann)
+    await respondToDate(prompt.options[0].id, 'yes')
+    await respondToDate(prompt.options[1].id, 'no')
+    prompt = (await getDatePrompt(trip, ann.id))!
+    expect(prompt).toMatchObject({ answered: 2, total: 3, done: false })
+    await respondToDate(prompt.options[2].id, 'maybe')
+    prompt = (await getDatePrompt(trip, ann.id))!
+    expect(prompt).toMatchObject({ answered: 3, total: 3, done: true })
+    expect(prompt.top).toMatchObject({ startDate: '2027-06-02' })
+    // Someone else still has all of theirs to do.
+    expect(await getDatePrompt(trip, bob.id)).toMatchObject({ answered: 0, done: false })
+
+    // A new option brings the picker back for Ann.
+    as(admin)
+    await addDateOptionByHand(form({ startDate: '2027-07-21', endDate: '2027-07-25' }))
+    expect(await getDatePrompt(trip, ann.id)).toMatchObject({ answered: 3, total: 4, done: false })
+
+    // Once dates are locked there is nothing to pick.
+    await lockDateOption(prompt.options[0].id)
+    expect(await getDatePrompt((await getActiveTrip())!, ann.id)).toBeNull()
   })
 })
 
