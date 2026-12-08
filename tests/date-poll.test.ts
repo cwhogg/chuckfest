@@ -90,16 +90,16 @@ describe('setting up the poll', () => {
   it('adds one blackout from the calendar and says what it affects', async () => {
     expect(await addBlackout(form({ startDate: '2027-07-10', endDate: '2027-07-12', note: 'a wedding' }))).toEqual({
       ok: true,
-      data: 'Added Jul 10 – 12, 2027 (3 days). Windows that touch it will be left out when you generate date options.',
+      data: 'Added Jul 10 – 12, 2027 (3 days). Windows that touch these dates will be left out when you generate date options.',
     })
     await makeDateOptions(form(DEFAULTS))
     expect((await getDatePoll(tripId, admin.id)).options).toHaveLength(12)
     // A new blackout does not change options that already exist; it says how many it touches.
     expect(await addBlackout(form({ startDate: '2027-07-04', endDate: '' }))).toEqual({
       ok: true,
-      data: 'Added Jul 4, 2027 (1 day). 1 of the 12 current date options touches these dates. Regenerate the options to drop it.',
+      data: 'Added Jul 4, 2027 (1 day). 1 of the 12 date options in the poll touches these dates and is still in it: Jun 30 – Jul 4. Remove it in the Date options list.',
     })
-    expect(await addBlackout(form({ startDate: '2027-09-20', endDate: '2027-09-21' }))).toMatchObject({ ok: true, data: expect.stringContaining('None of the current date options') })
+    expect(await addBlackout(form({ startDate: '2027-09-20', endDate: '2027-09-21' }))).toMatchObject({ ok: true, data: expect.stringContaining('None of the date options in the poll touch these dates.') })
     expect(await addBlackout(form({ startDate: '2027-07-04', endDate: '2027-07-04' }))).toEqual({ ok: false, error: 'Jul 4 is already on the list.' })
     expect(await addBlackout(form({ startDate: '', endDate: '' }))).toEqual({ ok: false, error: 'Pick a start date on the calendar.' })
     expect(await addBlackout(form({ startDate: '2026-07-10', endDate: '' }))).toEqual({
@@ -196,6 +196,20 @@ describe('setting up the poll', () => {
     as(ann)
     expect(await removeDateOptionByHand(before[2].id)).toEqual({ ok: false, error: 'Admins only' })
     as(admin)
+  })
+
+  it('dates typed without a year are saved for the trip year, and a wrong year is called out', async () => {
+    await makeDateOptions(form(DEFAULTS))
+    expect(await importBlackouts(form({ text: "July 10-20 Mom's 80th birthday family vacation" }))).toEqual({
+      ok: true,
+      data: "Added Jul 10 – 20, 2027 (Mom's 80th birthday family vacation). 2 of the 13 date options in the poll touch these dates and are still in it: Jul 7 – 11, Jul 14 – 18. Remove them in the Date options list.",
+    })
+    expect((await listBlackouts()).map((b) => [b.startDate, b.endDate, b.note])).toEqual([['2027-07-10', '2027-07-20', "Mom's 80th birthday family vacation"]])
+    expect(await importBlackouts(form({ text: '7/10/2026 chris vacation' }))).toEqual({
+      ok: true,
+      data: 'Added Jul 10, 2026 (chris vacation). Check the year: these dates are not in 2027, so they will not affect Chuckfest 2027.',
+    })
+    expect(await importBlackouts(form({ text: 'sometime in July' }))).toMatchObject({ ok: false, error: expect.stringContaining('No dates found') })
   })
 
   it('only an admin can generate options, and bad input is refused', async () => {

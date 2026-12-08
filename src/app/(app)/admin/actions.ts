@@ -176,12 +176,34 @@ export async function importBlackouts(formData: FormData) {
       if (file.size > 200_000) throw new Error('That file is too large')
       text += `\n${await file.text()}`
     }
-    const ranges = parseBlackouts(text)
-    if (!ranges.length) throw new Error('No dates found. Use YYYY-MM-DD or MM/DD/YYYY, one per line.')
-    const n = await addBlackouts(admin.id, ranges)
+    const t = await getActiveTrip()
+    // A date typed without a year ("July 10-20") means the year being planned.
+    const ranges = parseBlackouts(text, t?.year)
+    if (!ranges.length) throw new Error('No dates found. Put one on each line, such as July 10-20, 7/10/2027 or 2027-07-10, then the reason.')
+    await addBlackouts(admin.id, ranges)
     all()
-    return `Added ${n} blackout ${n === 1 ? 'range' : 'ranges'}. Regenerate date options to apply them.`
+    const list = ranges.map((r) => `${rangeLabel(r)}, ${r.startDate.slice(0, 4)}${r.note ? ` (${r.note})` : ''}`).join('; ')
+    return [`Added ${list}.`, t ? await blackoutEffect(t, admin.id, ranges) : ''].filter(Boolean).join(' ')
   })
+}
+
+/** What newly added blackouts mean for the trip: a wrong year, and any current date options they touch. */
+async function blackoutEffect(t: { id: string; year: number }, adminId: string, ranges: { startDate: string; endDate: string }[]): Promise<string> {
+  const otherYear = ranges.filter((r) => ![r.startDate.slice(0, 4), r.endDate.slice(0, 4)].includes(String(t.year)))
+  const allOtherYear = otherYear.length === ranges.length
+  const wrongYear = !otherYear.length
+    ? ''
+    : allOtherYear
+      ? `Check the year: ${ranges.length === 1 ? 'these dates are not' : 'none of these dates are'} in ${t.year}, so they will not affect Chuckfest ${t.year}.`
+      : `Check the year: ${otherYear.length} of these are not in ${t.year} and will not affect Chuckfest ${t.year}.`
+  const { options } = await getDatePoll(t.id, adminId)
+  if (allOtherYear) return wrongYear
+  if (!options.length) return [wrongYear, 'Windows that touch these dates will be left out when you generate date options.'].filter(Boolean).join(' ')
+  const hit = options.filter((o) => ranges.some((r) => overlaps(o, r)))
+  const effect = hit.length
+    ? `${hit.length} of the ${options.length} date options in the poll ${hit.length === 1 ? 'touches' : 'touch'} these dates and ${hit.length === 1 ? 'is' : 'are'} still in it: ${hit.map((o) => rangeLabel(o)).join(', ')}. Remove ${hit.length === 1 ? 'it' : 'them'} in the Date options list.`
+    : 'None of the date options in the poll touch these dates.'
+  return [wrongYear, effect].filter(Boolean).join(' ')
 }
 
 /** Add one blackout picked on the calendar: a start date, an optional stop date and a reason. */
@@ -202,15 +224,7 @@ export async function addBlackout(formData: FormData) {
     if (!blocking) return `Noted ${when} as not a blocker. No date options are ruled out; voters see the note on any window that touches it.`
     const added = `Added ${when}.`
     const t = await getActiveTrip()
-    // A blackout in another year is usually a slip of the year, and does nothing for this trip.
-    const years = [Number(range.startDate.slice(0, 4)), Number(range.endDate.slice(0, 4))]
-    if (t && !years.includes(t.year)) return `${added} Check the year: these dates are not in ${t.year}, so they will not affect Chuckfest ${t.year}.`
-    const options = t ? (await getDatePoll(t.id, admin.id)).options : []
-    if (!options.length) return `${added} Windows that touch it will be left out when you generate date options.`
-    const hit = options.filter((o) => overlaps(o, range)).length
-    return hit
-      ? `${added} ${hit} of the ${options.length} current date options ${hit === 1 ? 'touches' : 'touch'} these dates. Regenerate the options to drop ${hit === 1 ? 'it' : 'them'}.`
-      : `${added} None of the current date options touch these dates.`
+    return t ? `${added} ${await blackoutEffect(t, admin.id, [range])}` : added
   })
 }
 

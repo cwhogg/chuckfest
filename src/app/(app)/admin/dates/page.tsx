@@ -3,7 +3,7 @@ import { requireAdmin } from '@/server/session'
 import { Badge, Button, Card, Empty, Field, inputClass } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
-import { rangeLabel, weekday } from '@/lib/dates'
+import { overlaps, rangeLabel, weekday } from '@/lib/dates'
 import { daysInRange } from '@/lib/blackouts'
 import { addBlackout, addDateOptionByHand, deleteBlackout, importBlackouts, makeDateOptions, removeDateOptionByHand } from '../actions'
 import { BlackoutPicker } from './blackout-picker'
@@ -48,9 +48,9 @@ export default async function AdminDatesPage() {
           </ul>
         )}
         <details className="mt-4 text-sm">
-          <summary className="cursor-pointer font-semibold text-lake">Add several at once from a list</summary>
+          <summary className="cursor-pointer font-semibold text-lake">Type or paste several at once</summary>
           <ActionForm action={importBlackouts} className="mt-3 space-y-3" resetOnSuccess>
-            <Field label="Paste dates" hint="One per line: 2027-07-04, or 7/10/2027 - 7/12/2027, Ian's wedding">
+            <Field label="Type or paste dates" hint={`One per line, then the reason: July 10-20 Mom's birthday. With no year, ${trip.year} is used.`}>
               <textarea name="text" rows={4} className={`${inputClass} h-auto py-2 font-mono text-sm`} />
             </Field>
             <Field label="Or upload a file" hint="CSV or text, same format.">
@@ -75,6 +75,7 @@ export default async function AdminDatesPage() {
             <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
               {poll.options.map((o) => {
                 const answers = o.yes + o.maybe + o.no
+                const ruledOut = blackouts.filter((b) => b.blocking && overlaps(o, b))
                 return (
                   <li key={o.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5 text-sm">
                     <span>
@@ -86,6 +87,11 @@ export default async function AdminDatesPage() {
                       <span className="block text-xs text-muted">
                         {answers ? `${o.yes} yes · ${o.maybe} maybe · ${o.no} no` : 'No answers yet'}
                       </span>
+                      {ruledOut.length > 0 && (
+                        <span className="mt-0.5 block text-xs font-semibold text-ember">
+                          Touches a blackout: {ruledOut.map((b) => `${rangeLabel(b)}${b.note ? ` (${b.note})` : ''}`).join('; ')}
+                        </span>
+                      )}
                     </span>
                     <ActionButton
                       action={removeDateOptionByHand.bind(null, o.id)}
