@@ -61,7 +61,16 @@ export default async function DatesPage() {
           <section aria-label="Date options">
             {!locked && (
               <p className="mb-3 text-sm text-muted">
-                You&apos;ve answered {answered} of {poll.options.length}.
+                {answered === poll.options.length ? (
+                  <>
+                    <span className="font-semibold text-pine">You&apos;ve answered all {poll.options.length}. You&apos;re done.</span> You can change an answer
+                    until the dates are locked.
+                  </>
+                ) : (
+                  <>
+                    You&apos;ve answered {answered} of {poll.options.length}. Each answer saves as soon as you tap it; there is no save button.
+                  </>
+                )}
               </p>
             )}
             <ul className="space-y-2">

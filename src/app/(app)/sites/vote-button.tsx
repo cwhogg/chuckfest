@@ -36,8 +36,12 @@ export function VoteButton({
             setError(null)
             const next = !state.voted
             setState({ voted: next, count: state.count + (next ? 1 : -1) })
-            const res = await toggleVote(siteId, next)
-            if (!res.ok) setError(res.error)
+            try {
+              const res = await toggleVote(siteId, next)
+              if (!res.ok) setError(res.error)
+            } catch {
+              setError('Not saved. Reload the page and try again.')
+            }
           })
         }
         className={cn(

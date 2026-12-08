@@ -29,11 +29,16 @@ export function ActionButton({
       setError(null)
       setNote(null)
       setAskConfirm(false)
-      const res = await action()
-      if (!res.ok) setError(res.error)
-      else {
-        if (typeof res.data === 'string') setNote(res.data)
-        onDone?.()
+      try {
+        const res = await action()
+        if (!res.ok) setError(res.error)
+        else {
+          if (typeof res.data === 'string') setNote(res.data)
+          onDone?.()
+        }
+      } catch {
+        // The request never reached the site: the connection dropped or the page is out of date.
+        setError('That did not go through. Reload the page and try again.')
       }
     })
 

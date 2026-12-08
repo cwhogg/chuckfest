@@ -39,7 +39,7 @@ describe('trips', () => {
     const trip = await createTrip(admin.id, 2027)
     await addBlackouts(admin.id, [{ startDate: '2027-07-04', endDate: '2027-07-04' }])
     const n = await generateDateOptions(admin.id, trip.id, { from: '2027-06-01', to: '2027-07-31', startWeekday: 3, nights: 4 })
-    expect(n).toBe(7) // 8 Wed–Sun windows that end by Jul 31, minus Jun 30 – Jul 4
+    expect(n).toMatchObject({ count: 7, added: 7, removed: 0 }) // 8 Wed–Sun windows that end by Jul 31, minus Jun 30 – Jul 4
 
     const poll = await getDatePoll(trip.id, a.id)
     await setDateResponse(a.id, poll.options[1].id, 'yes')

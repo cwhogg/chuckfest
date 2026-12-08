@@ -105,10 +105,38 @@ export async function generateDateOptions(
   // Dates marked "not a blocker" are shown to voters but do not rule a window out.
   const blackouts = (await listBlackouts()).filter((b) => b.blocking)
   const windows = generateWindows(opts, blackouts)
-  await db.delete(dateOptions).where(eq(dateOptions.tripYearId, tripId))
-  if (windows.length) await db.insert(dateOptions).values(windows.map((w) => ({ ...w, tripYearId: tripId })))
-  await audit(actorId, 'dates.generate', { tripId, ...opts, count: windows.length })
-  return windows.length
+  // Nobody's answers are thrown away needlessly: an option that is still in the new set stays
+  // exactly as it is, answers included. Only options that drop out are removed, and the
+  // answers that go with them are written to the audit log first.
+  const existing = await db.select().from(dateOptions).where(eq(dateOptions.tripYearId, tripId))
+  const key = (w: { startDate: string; endDate: string }) => `${w.startDate}|${w.endDate}`
+  const wanted = new Set(windows.map(key))
+  const have = new Set(existing.map(key))
+  const dropped = existing.filter((o) => !wanted.has(key(o)))
+  const added = windows.filter((w) => !have.has(key(w)))
+  const lostAnswers = await answersFor(dropped)
+  if (dropped.length) await db.delete(dateOptions).where(inArray(dateOptions.id, dropped.map((o) => o.id)))
+  if (added.length) await db.insert(dateOptions).values(added.map((w) => ({ ...w, tripYearId: tripId })))
+  await audit(actorId, 'dates.generate', {
+    tripId,
+    ...opts,
+    count: windows.length,
+    kept: existing.length - dropped.length,
+    added: added.length,
+    removed: dropped.map((o) => ({ startDate: o.startDate, endDate: o.endDate })),
+    removedAnswers: lostAnswers,
+  })
+  return { count: windows.length, kept: existing.length - dropped.length, added: added.length, removed: dropped.length, answersLost: lostAnswers.length }
+}
+
+/** The answers given for these options, in a form that can be read back from the audit log. */
+async function answersFor(options: { id: string; startDate: string; endDate: string }[]) {
+  if (!options.length) return []
+  const rows = await db
+    .select({ memberId: dateResponses.memberId, dateOptionId: dateResponses.dateOptionId, status: dateResponses.status })
+    .from(dateResponses)
+    .where(inArray(dateResponses.dateOptionId, options.map((o) => o.id)))
+  return rows.map((r) => ({ memberId: r.memberId, startDate: options.find((o) => o.id === r.dateOptionId)!.startDate, status: r.status }))
 }
 
 /** Add one window to the poll without touching the others or anyone's answers. */
@@ -125,9 +153,10 @@ export async function removeDateOption(actorId: string, tripId: string, dateOpti
   if (!o) throw new Error('That option is no longer on the list.')
   const trip = await getTrip(tripId)
   if (trip?.startDate === o.startDate && trip.endDate === o.endDate) throw new Error('Those are the locked dates. Unlock them on the Dates page first.')
-  const answers = await db.select({ memberId: dateResponses.memberId }).from(dateResponses).where(eq(dateResponses.dateOptionId, o.id))
+  const answers = await answersFor([o])
   await db.delete(dateOptions).where(eq(dateOptions.id, o.id))
-  await audit(actorId, 'dates.remove_option', { tripId, startDate: o.startDate, endDate: o.endDate, answers: answers.length })
+  // The answers are kept in the audit log, so a removal by mistake can be put right.
+  await audit(actorId, 'dates.remove_option', { tripId, startDate: o.startDate, endDate: o.endDate, answers: answers.length, removedAnswers: answers })
   return { ...o, answers: answers.length }
 }
 
