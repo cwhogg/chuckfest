@@ -62,6 +62,18 @@ export default async function HistoryPage() {
                       Photo album <ExternalLink size={14} />
                     </a>
                   )}
+                  {trip.coverPhotoUrl && trip.coverPhotoCredit && (
+                    <p className="mt-2 text-xs text-muted">
+                      Photo:{' '}
+                      {trip.coverPhotoCreditUrl ? (
+                        <a href={trip.coverPhotoCreditUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                          {trip.coverPhotoCredit}
+                        </a>
+                      ) : (
+                        trip.coverPhotoCredit
+                      )}
+                    </p>
+                  )}
                 </div>
               </div>
             </Card>

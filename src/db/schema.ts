@@ -438,6 +438,9 @@ export const pastTrips = pgTable('past_trips', {
   campElevationFt: integer('camp_elevation_ft'),
   albumUrl: text('album_url'),
   coverPhotoUrl: text('cover_photo_url'),
+  /** Who to credit for the cover photo, when it is not the crew's own (e.g. "Name, CC BY-SA 4.0"). */
+  coverPhotoCredit: text('cover_photo_credit'),
+  coverPhotoCreditUrl: text('cover_photo_credit_url'),
   notes: text('notes'),
   legacyId: text('legacy_id').unique(),
   createdAt: createdAt(),

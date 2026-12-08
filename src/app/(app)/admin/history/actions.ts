@@ -26,6 +26,12 @@ export async function savePast(id: string | null, formData: FormData) {
       if (v && !/^https?:\/\//.test(v)) throw new Error(`${k} must be a web link`)
       return v
     }
+    // A cover photo is a web link, or a photo stored in this app (/media/...).
+    const photoLink = (k: string) => {
+      const v = txt(formData, k)
+      if (v && !/^(https?:\/\/|\/media\/)/.test(v)) throw new Error('The cover photo must be a web link')
+      return v
+    }
     const tripId = await savePastTrip(
       id,
       {
@@ -38,7 +44,9 @@ export async function savePast(id: string | null, formData: FormData) {
         elevationGainFt: num(formData, 'elevationGainFt') == null ? null : Math.round(num(formData, 'elevationGainFt')!),
         campElevationFt: num(formData, 'campElevationFt') == null ? null : Math.round(num(formData, 'campElevationFt')!),
         albumUrl: link('albumUrl'),
-        coverPhotoUrl: link('coverPhotoUrl'),
+        coverPhotoUrl: photoLink('coverPhotoUrl'),
+        coverPhotoCredit: txt(formData, 'coverPhotoCredit'),
+        coverPhotoCreditUrl: link('coverPhotoCreditUrl'),
         notes: txt(formData, 'notes'),
       },
       formData.getAll('attendee').map(String),
