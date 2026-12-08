@@ -1,0 +1,97 @@
+import 'server-only'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
+import { db } from '@/db'
+import { attendance, auditLog, dateOptions, dateResponses, members, sites, siteVotes, type DateResponse } from '@/db/schema'
+import { AUTOMATED } from '@/lib/device'
+import { describeAction } from '@/lib/activity-text'
+import type { Trip } from './trips'
+
+export type ActivityEntry = { id: string; at: Date; memberId: string | null; who: string; what: string; automated: boolean }
+
+/**
+ * Everything an admin needs to see who is using the app: sign-ins, date answers,
+ * site votes, attendance, and a log of what happened and when.
+ *
+ * Sign-ins made by scripted checks of the site are left out unless `includeChecks` is set.
+ */
+export async function getActivity(trip: Trip | null, opts: { includeChecks?: boolean; memberId?: string; limit?: number } = {}) {
+  const [people, options, log] = await Promise.all([
+    db.select().from(members).where(eq(members.isActive, true)).orderBy(asc(members.name)),
+    trip ? db.select().from(dateOptions).where(eq(dateOptions.tripYearId, trip.id)).orderBy(asc(dateOptions.startDate)) : [],
+    db.select().from(auditLog).orderBy(desc(auditLog.createdAt)).limit(2000),
+  ])
+  const [answers, votes, going, siteRows] = await Promise.all([
+    options.length ? db.select().from(dateResponses).where(inArray(dateResponses.dateOptionId, options.map((o) => o.id))) : [],
+    trip ? db.select().from(siteVotes).where(eq(siteVotes.tripYearId, trip.id)) : [],
+    trip ? db.select().from(attendance).where(and(eq(attendance.tripYearId, trip.id))) : [],
+    db.select({ id: sites.id, name: sites.name }).from(sites),
+  ])
+  const allMembers = await db.select({ id: members.id, name: members.name }).from(members)
+  const memberName = (id: string) => allMembers.find((m) => m.id === id)?.name
+  const siteName = (id: string) => siteRows.find((s) => s.id === id)?.name
+
+  const entries: ActivityEntry[] = log.map((row) => ({
+    id: row.id,
+    at: row.createdAt,
+    memberId: row.memberId,
+    who: (row.memberId && memberName(row.memberId)) || 'Someone no longer on the roster',
+    what: describeAction(row.action, row.details, { member: memberName, site: siteName }),
+    automated: row.action === 'auth.sign_in' && row.details.device === AUTOMATED,
+  }))
+  const signIns = log.filter((row) => row.action === 'auth.sign_in' && (opts.includeChecks || row.details.device !== AUTOMATED))
+
+  const summary = people.map((m) => {
+    const mine = signIns.filter((s) => s.memberId === m.id)
+    const myAnswers = answers.filter((a) => a.memberId === m.id)
+    const myVotes = votes.filter((v) => v.memberId === m.id)
+    return {
+      id: m.id,
+      name: m.name,
+      role: m.role,
+      signIns: mine.length,
+      lastSignIn: mine[0]?.createdAt ?? null,
+      lastDevice: typeof mine[0]?.details.device === 'string' ? mine[0].details.device : null,
+      answers: Object.fromEntries(myAnswers.map((a) => [a.dateOptionId, a.status])) as Record<string, DateResponse>,
+      answered: myAnswers.length,
+      lastAnswer: myAnswers.reduce<Date | null>((latest, a) => (!latest || a.updatedAt > latest ? a.updatedAt : latest), null),
+      votes: myVotes.map((v) => siteName(v.siteId) ?? 'A site that was removed').sort(),
+      going: going.find((g) => g.memberId === m.id)?.status ?? null,
+      hasEmergencyContact: Boolean(m.emergencyContactName && (m.emergencyContactPhone || m.emergencyContactEmail)),
+      hasPhone: Boolean(m.phone),
+    }
+  })
+
+  const ranking = [...new Set(votes.map((v) => v.siteId))]
+    .map((id) => ({
+      siteId: id,
+      name: siteName(id) ?? 'A site that was removed',
+      voters: votes
+        .filter((v) => v.siteId === id)
+        .map((v) => memberName(v.memberId) ?? '?')
+        .sort(),
+    }))
+    .sort((a, b) => b.voters.length - a.voters.length || a.name.localeCompare(b.name))
+
+  const tally = options.map((o) => {
+    const rs = answers.filter((a) => a.dateOptionId === o.id)
+    return { ...o, yes: rs.filter((r) => r.status === 'yes').length, maybe: rs.filter((r) => r.status === 'maybe').length, no: rs.filter((r) => r.status === 'no').length }
+  })
+
+  const shown = entries.filter((e) => (opts.includeChecks || !e.automated) && (!opts.memberId || e.memberId === opts.memberId))
+  return {
+    people: summary,
+    options: tally,
+    ranking,
+    entries: shown.slice(0, opts.limit ?? 200),
+    totalEntries: shown.length,
+    hiddenChecks: opts.includeChecks ? 0 : entries.filter((e) => e.automated && (!opts.memberId || e.memberId === opts.memberId)).length,
+    counts: {
+      members: summary.length,
+      signedIn: summary.filter((p) => p.signIns > 0).length,
+      answeredAll: options.length ? summary.filter((p) => p.answered >= options.length).length : 0,
+      answeredSome: summary.filter((p) => p.answered > 0 && p.answered < options.length).length,
+      voted: summary.filter((p) => p.votes.length > 0).length,
+      saidGoing: summary.filter((p) => p.going).length,
+    },
+  }
+}

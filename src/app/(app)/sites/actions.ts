@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { memberOrThrow } from '@/server/session'
 import { attempt } from '@/server/result'
-import { getActiveTrip, removeVote, voteForSite } from '@/server/trips'
+import { audit, getActiveTrip, removeVote, voteForSite } from '@/server/trips'
 import { addComment, deleteComment, getSite } from '@/server/sites'
 
 export async function toggleVote(siteId: string, on: boolean) {
@@ -11,10 +11,12 @@ export async function toggleVote(siteId: string, on: boolean) {
     const member = await memberOrThrow()
     const trip = await getActiveTrip()
     if (!trip) throw new Error('No trip is being planned')
-    if (!(await getSite(siteId))) throw new Error('Unknown site')
+    const site = await getSite(siteId)
+    if (!site) throw new Error('Unknown site')
     if (trip.siteId) throw new Error('The site has already been chosen')
     if (on) await voteForSite(member.id, trip.id, siteId)
     else await removeVote(member.id, trip.id, siteId)
+    await audit(member.id, 'sites.vote', { siteId, siteName: site.name, voted: on })
     revalidatePath('/sites')
     revalidatePath(`/sites/${siteId}`)
     revalidatePath('/')

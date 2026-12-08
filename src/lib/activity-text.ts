@@ -1,0 +1,105 @@
+import { rangeLabel } from './dates'
+import { STAGE_NAMES } from './stage-guide'
+import type { TripStage } from '@/db/schema'
+
+type Details = Record<string, unknown>
+const str = (v: unknown) => (typeof v === 'string' ? v : '')
+const num = (v: unknown) => (typeof v === 'number' ? v : 0)
+const range = (d: Details) => (str(d.startDate) && str(d.endDate) ? rangeLabel({ startDate: str(d.startDate), endDate: str(d.endDate) }) : str(d.startDate))
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+const ANSWER: Record<string, string> = { yes: 'Yes', maybe: 'Maybe', no: 'No' }
+const GOING: Record<string, string> = { in: "they're in", maybe: 'maybe', out: "they're out" }
+
+/**
+ * One line of plain English for an entry in the activity log. `names` turns member and
+ * site ids found in the details into names; an id it does not know is left out.
+ */
+export function describeAction(action: string, details: Details, names: { member?: (id: string) => string | undefined; site?: (id: string) => string | undefined } = {}): string {
+  const member = names.member?.(str(details.memberId))
+  const site = str(details.siteName) || names.site?.(str(details.siteId))
+  switch (action) {
+    case 'auth.sign_in': {
+      const device = str(details.device)
+      const via = str(details.method) ? ` with ${str(details.method)}` : ''
+      if (device === 'Automated check') return `Signed in${via} by an automated check`
+      if (!device || device === 'Unknown device') return `Signed in${via}`
+      return `Signed in${via} on ${/^[aeiou]/i.test(device) ? 'an' : 'a'} ${device}`
+    }
+    case 'dates.answer':
+      return `Answered ${ANSWER[str(details.status)] ?? str(details.status)} for ${range(details)}`
+    case 'sites.vote':
+      return details.voted === false ? `Took back their vote for ${site ?? 'a site'}` : `Voted for ${site ?? 'a site'}`
+    case 'trip.attendance':
+      return `Said ${GOING[str(details.status)] ?? str(details.status)}`
+    case 'trip.stage':
+      return `Moved the stage to "${STAGE_NAMES[str(details.stage) as TripStage] ?? str(details.stage)}"`
+    case 'trip.settings':
+      return str(details.datePollDeadline) ? `Set the date poll deadline to ${str(details.datePollDeadline)}` : 'Changed the deadlines or voting settings'
+    case 'trip.create':
+      return 'Started the trip year'
+    case 'trip.archive':
+      return 'Archived the trip into History'
+    case 'trip.reopen':
+      return 'Reopened the archived trip'
+    case 'trip.reset':
+      return 'Reset trip planning'
+    case 'trip.logistics':
+      return 'Updated the trip logistics'
+    case 'blackouts.add':
+      return `Added ${plural(num(details.count) || 1, 'blackout date entry').replace('entrys', 'entries')}`
+    case 'blackouts.remove':
+      return 'Removed a blackout date entry'
+    case 'dates.generate':
+      return `Built the date options: ${plural(num(details.count), 'option')}${Array.isArray(details.removed) && details.removed.length ? `, ${details.removed.length} removed` : ''}`
+    case 'dates.add_option':
+      return `Added the date option ${range(details)}`
+    case 'dates.remove_option':
+      return `Removed the date option ${range(details)}${num(details.answers) ? `, with ${plural(num(details.answers), 'answer')}` : ''}`
+    case 'dates.lock':
+      return `Locked the dates ${range(details)}`
+    case 'dates.unlock':
+      return 'Unlocked the dates'
+    case 'site.choose':
+      return site ? `Chose the site: ${site}` : 'Changed the chosen site'
+    case 'site.create':
+      return `Added a site${site ? `: ${site}` : ''}`
+    case 'site.update':
+      return `Edited a site${site ? `: ${site}` : ''}`
+    case 'sites.permit_rules_update':
+      return 'Corrected the permit rules for the sites'
+    case 'member.add':
+      return `Added a member${member ? `: ${member}` : ''}`
+    case 'member.update':
+      return `Edited a member${member ? `: ${member}` : ''}`
+    case 'member.roster_update':
+      return 'Updated the roster'
+    case 'member.email_change':
+      return 'Changed their email address'
+    case 'member.personal_link_reissue':
+      return `Replaced a personal link${member ? ` for ${member}` : ''}`
+    case 'history.add':
+      return 'Added a past trip'
+    case 'history.update':
+      return 'Edited past trips'
+    case 'history.delete':
+      return 'Deleted a past trip'
+    case 'idea.decline':
+      return 'Declined a hike idea'
+    case 'permits.sync':
+      return 'Refreshed the permit windows'
+    case 'permits.attempt.add':
+      return `Signed ${member ?? 'someone'} up for a permit day`
+    case 'permits.attempt.remove':
+      return `Took ${member ?? 'someone'} off a permit day`
+    case 'permits.outcome':
+      return 'Logged a permit result'
+    case 'lottery.delete':
+      return 'Deleted a lottery entry'
+    default:
+      return action.replace(/[._]/g, ' ')
+  }
+}
+
+/** Activity that is a member using the app, as opposed to an admin changing the setup. */
+export const MEMBER_ACTIONS = ['auth.sign_in', 'dates.answer', 'sites.vote', 'trip.attendance']

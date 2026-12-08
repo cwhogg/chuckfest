@@ -1,0 +1,159 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// The admin Activity screen: who signed in, who answered, site rankings and the log.
+type Who = { id: string; name: string; email: string; role: 'admin' | 'member' }
+let current: Who | null = null
+vi.mock('@/server/session', () => ({
+  memberOrThrow: async () => {
+    if (!current) throw new Error('Not signed in')
+    return current
+  },
+  adminOrThrow: async () => {
+    if (!current) throw new Error('Not signed in')
+    if (current.role !== 'admin') throw new Error('Admins only')
+    return current
+  },
+}))
+vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
+
+import { freshDb, seedMember, seedSite } from './db'
+import type { Db } from '@/db'
+import { auditLog } from '@/db/schema'
+import { createTrip, getActiveTrip, setStage } from '@/server/trips'
+import { getActivity } from '@/server/activity'
+import { makeDateOptions } from '@/app/(app)/admin/actions'
+import { respondToDate } from '@/app/(app)/dates/actions'
+import { toggleVote } from '@/app/(app)/sites/actions'
+import { setMyAttendance } from '@/app/(app)/trip/actions'
+import { describeAction } from '@/lib/activity-text'
+import { deviceLabel } from '@/lib/device'
+
+const form = (fields: Record<string, string>) => {
+  const f = new FormData()
+  for (const [k, v] of Object.entries(fields)) f.set(k, v)
+  return f
+}
+
+let db: Db
+let admin: Who
+let ann: Who
+let bob: Who
+const as = (who: Who | null) => {
+  current = who
+}
+const signIn = (who: Who, device: string, method = 'a personal link') =>
+  db.insert(auditLog).values({ memberId: who.id, action: 'auth.sign_in', details: { method, device } })
+
+beforeEach(async () => {
+  db = await freshDb()
+  const who = async (name: string, role: 'admin' | 'member'): Promise<Who> => {
+    const m = await seedMember(db, { name, role })
+    return { id: m.id, name: m.name, email: m.email, role }
+  }
+  admin = await who('Admin', 'admin')
+  ann = await who('Ann', 'member')
+  bob = await who('Bob', 'member')
+  await createTrip(admin.id, 2027)
+  as(admin)
+})
+
+describe('the activity screen', () => {
+  it('shows who signed in, who answered which dates, the site ranking and who is going', async () => {
+    await makeDateOptions(form({ from: '2027-06-01', to: '2027-06-20', startWeekday: '3', nights: '4' }))
+    const trip = (await getActiveTrip())!
+    const lake = await seedSite(db, { name: 'Lake A' })
+    const peak = await seedSite(db, { name: 'Peak B' })
+    await setStage(admin.id, trip.id, 'site')
+
+    await signIn(ann, 'iPhone')
+    await signIn(admin, 'Automated check')
+    let a = await getActivity(trip)
+    const [first, second] = a.options
+    as(ann)
+    await respondToDate(first.id, 'yes')
+    await respondToDate(second.id, 'no')
+    await respondToDate(second.id, 'maybe') // changed her mind
+    await toggleVote(lake.id, true)
+    await toggleVote(peak.id, true)
+    await setMyAttendance('in')
+    as(bob)
+    await respondToDate(first.id, 'yes')
+    await toggleVote(lake.id, true)
+    as(admin)
+
+    a = await getActivity(trip)
+    const person = (name: string) => a.people.find((p) => p.name === name)!
+    expect(a.counts).toEqual({ members: 3, signedIn: 1, answeredAll: 0, answeredSome: 2, voted: 2, saidGoing: 1 })
+    expect(person('Ann')).toMatchObject({ signIns: 1, lastDevice: 'iPhone', answered: 2, votes: ['Lake A', 'Peak B'], going: 'in', hasEmergencyContact: false })
+    expect(person('Ann').answers).toEqual({ [first.id]: 'yes', [second.id]: 'maybe' })
+    expect(person('Bob')).toMatchObject({ signIns: 0, lastSignIn: null, answered: 1, votes: ['Lake A'], going: null })
+    // A scripted check of the site is not counted as the admin signing in.
+    expect(person('Admin')).toMatchObject({ signIns: 0, lastSignIn: null, answered: 0 })
+    expect(a.options.map((o) => [o.startDate, o.yes, o.maybe, o.no])).toEqual([
+      ['2027-06-02', 2, 0, 0],
+      ['2027-06-09', 0, 1, 0],
+      ['2027-06-16', 0, 0, 0],
+    ])
+    expect(a.ranking.map((r) => [r.name, r.voters])).toEqual([
+      ['Lake A', ['Ann', 'Bob']],
+      ['Peak B', ['Ann']],
+    ])
+  })
+
+  it('logs every answer, vote and attendance change, including changes of mind', async () => {
+    await makeDateOptions(form({ from: '2027-06-01', to: '2027-06-20', startWeekday: '3', nights: '4' }))
+    const trip = (await getActiveTrip())!
+    const lake = await seedSite(db, { name: 'Lake A' })
+    await setStage(admin.id, trip.id, 'site')
+    const [first] = (await getActivity(trip)).options
+    await signIn(admin, 'Automated check')
+    as(ann)
+    await respondToDate(first.id, 'no')
+    await respondToDate(first.id, 'yes')
+    await toggleVote(lake.id, true)
+    await toggleVote(lake.id, false)
+    await setMyAttendance('maybe')
+    as(admin)
+
+    const annsLog = await getActivity(trip, { memberId: ann.id })
+    expect(annsLog.entries.map((e) => e.what).reverse()).toEqual([
+      'Answered No for Jun 2 – 6',
+      'Answered Yes for Jun 2 – 6',
+      'Voted for Lake A',
+      'Took back their vote for Lake A',
+      'Said maybe',
+    ])
+    expect(annsLog.entries.every((e) => e.who === 'Ann')).toBe(true)
+
+    // Scripted checks are hidden unless asked for.
+    const everyone = await getActivity(trip)
+    expect(everyone.entries.some((e) => e.automated)).toBe(false)
+    expect(everyone.hiddenChecks).toBe(1)
+    const withChecks = await getActivity(trip, { includeChecks: true })
+    expect(withChecks.entries.filter((e) => e.automated).map((e) => e.what)).toEqual(['Signed in with a personal link by an automated check'])
+    expect(withChecks.hiddenChecks).toBe(0)
+    // What admins did is in the same log.
+    expect(everyone.entries.map((e) => e.what)).toEqual(expect.arrayContaining(['Moved the stage to "Pick site"', 'Built the date options: 3 options', 'Started the trip year']))
+  })
+
+  it('describes log entries in plain words', () => {
+    expect(describeAction('auth.sign_in', { method: 'a sign-in email', device: 'iPhone' })).toBe('Signed in with a sign-in email on an iPhone')
+    expect(describeAction('auth.sign_in', { method: 'a link in an email', device: 'Mac' })).toBe('Signed in with a link in an email on a Mac')
+    expect(describeAction('auth.sign_in', { method: '', device: 'Unknown device' })).toBe('Signed in')
+    expect(describeAction('dates.remove_option', { startDate: '2027-07-07', endDate: '2027-07-11', answers: 2 })).toBe('Removed the date option Jul 7 – 11, with 2 answers')
+    expect(describeAction('trip.settings', { datePollDeadline: '2026-12-31' })).toBe('Set the date poll deadline to 2026-12-31')
+    expect(describeAction('blackouts.add', { count: 7 })).toBe('Added 7 blackout date entries')
+    expect(describeAction('blackouts.add', { count: 1 })).toBe('Added 1 blackout date entry')
+    expect(describeAction('something.new_here', {})).toBe('something new here')
+  })
+
+  it('names devices from the browser', () => {
+    expect(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1')).toBe('iPhone')
+    expect(deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36')).toBe('Mac')
+    expect(deviceLabel('Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36')).toBe('Android phone')
+    expect(deviceLabel('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36')).toBe('Windows PC')
+    expect(deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 HeadlessChrome/131.0.0.0 Safari/537.36')).toBe('Automated check')
+    expect(deviceLabel('curl/8.1.2')).toBe('Automated check')
+    expect(deviceLabel(null)).toBe('Unknown device')
+  })
+})
