@@ -45,7 +45,7 @@ export default async function TripPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`ChuckFest ${trip.year}`}
+        title={`Chuckfest ${trip.year}`}
         subtitle={[site?.name, trip.startDate && trip.endDate ? rangeLabel({ startDate: trip.startDate, endDate: trip.endDate }) : null].filter(Boolean).join(' · ') || 'Dates and site to be decided'}
       />
 

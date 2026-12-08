@@ -82,7 +82,7 @@ export async function adminUpdateMember(
   if (demoting) {
     const target = await getMemberById(id)
     if (target?.role === 'admin' && (await adminCount(id)) < MIN_ADMINS) {
-      throw new Error(`ChuckFest needs at least ${MIN_ADMINS} admins.`)
+      throw new Error(`Chuckfest needs at least ${MIN_ADMINS} admins.`)
     }
   }
   const clean = { ...patch }

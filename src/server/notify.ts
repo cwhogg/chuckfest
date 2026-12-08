@@ -75,7 +75,7 @@ export async function sendEmail(msg: EmailMessage): Promise<SendResult> {
 
   try {
     const { error } = await resendClient().emails.send({
-      from: process.env.RESEND_FROM_EMAIL || 'ChuckFest <onboarding@resend.dev>',
+      from: process.env.RESEND_FROM_EMAIL || 'Chuckfest <onboarding@resend.dev>',
       to,
       subject: testMode ? `[TEST → ${msg.to}] ${msg.subject}` : msg.subject,
       html: msg.html,

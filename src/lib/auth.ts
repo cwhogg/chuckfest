@@ -44,7 +44,7 @@ const personalLink = () => ({
 })
 
 export const auth = betterAuth({
-  appName: 'ChuckFest',
+  appName: 'Chuckfest',
   baseURL: process.env.BETTER_AUTH_URL ?? siteOrigin(),
   trustedOrigins: trustedOrigins(),
   database: drizzleAdapter(db, {

@@ -24,7 +24,7 @@ export default async function IdeasPage() {
           <Field label="Link (optional)" hint="A trip report, AllTrails page or anything useful.">
             <input name="link" type="url" placeholder="https://" className={inputClass} />
           </Field>
-          <Field label="Why it would be a great ChuckFest (optional)">
+          <Field label="Why it would be a great Chuckfest (optional)">
             <textarea name="notes" rows={3} maxLength={2000} className={`${inputClass} h-auto py-2`} />
           </Field>
           <Button type="submit">Suggest it</Button>

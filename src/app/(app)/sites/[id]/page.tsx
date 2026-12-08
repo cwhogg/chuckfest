@@ -233,7 +233,7 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
           <Card>
             <h2 className="text-base font-semibold">Votes</h2>
             <p className="mt-1 text-sm text-muted">{siteVotes.length ? siteVotes.map((v) => v.name).join(', ') : 'No votes yet.'}</p>
-            {visits.length > 0 && <p className="mt-2 text-sm">ChuckFest went here in {visits.map((v) => v.year).join(', ')}.</p>}
+            {visits.length > 0 && <p className="mt-2 text-sm">Chuckfest went here in {visits.map((v) => v.year).join(', ')}.</p>}
           </Card>
           {site.sources.length > 0 && (
             <Card>
