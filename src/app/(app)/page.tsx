@@ -4,7 +4,8 @@ import { requireMember } from '@/server/session'
 import { getActiveTrip, getAttendance, getBackups } from '@/server/trips'
 import { getSite } from '@/server/sites'
 import { getPermitPlan } from '@/server/permits'
-import { getTodos } from '@/server/dashboard'
+import { getDatePrompt, getTodos } from '@/server/dashboard'
+import { DatePrompt } from './date-prompt'
 import { StageTracker } from '@/components/stage-tracker'
 import { ButtonLink, Card, Empty } from '@/components/ui'
 import { rangeLabel } from '@/lib/dates'
@@ -32,13 +33,17 @@ export default async function HomePage() {
     )
   }
 
-  const [todos, site, backups, plan, people] = await Promise.all([
+  const [prompt, allTodos, site, backups, plan, people] = await Promise.all([
+    getDatePrompt(trip, member.id),
     getTodos(trip, member.id),
     trip.siteId ? getSite(trip.siteId) : null,
     getBackups(trip.id),
     getPermitPlan(trip.id),
     getAttendance(trip.id),
   ])
+  // While this member still has dates to pick, that is the page: the picker leads and everything else waits below.
+  const pickingDates = prompt && !prompt.done
+  const todos = pickingDates ? allTodos.filter((t) => t.key !== 'dates') : allTodos
   const inCount = people.filter((p) => p.status === 'in').length
   const maybeCount = people.filter((p) => p.status === 'maybe').length
 
@@ -49,13 +54,27 @@ export default async function HomePage() {
         <h1 className="mt-1 text-3xl font-semibold">Hi, {member.name.split(' ')[0]}</h1>
       </div>
 
+      {pickingDates && <DatePrompt prompt={prompt} year={trip.year} />}
+
+      {prompt?.done && (
+        <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-xl bg-pine-soft px-4 py-3 text-sm text-pine">
+          <span>
+            <span className="font-semibold">Your dates are in.</span> You answered all {prompt.total} options
+            {prompt.top ? `; ${rangeLabel(prompt.top)} is leading so far` : ''}.
+          </span>
+          <Link href="/dates" className="font-semibold underline underline-offset-4">
+            See or change your answers
+          </Link>
+        </p>
+      )}
+
       <Card>
         <StageTracker stage={trip.stage} />
       </Card>
 
-      <section aria-labelledby="todo-heading">
+      <section aria-labelledby="todo-heading" className={pickingDates && !todos.length ? 'hidden' : undefined}>
         <h2 id="todo-heading" className="mb-2 text-lg font-semibold">
-          Your to-do
+          {pickingDates ? 'Also on your list' : 'Your to-do'}
         </h2>
         {todos.length ? (
           <ul className="space-y-2">
