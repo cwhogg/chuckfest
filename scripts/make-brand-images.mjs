@@ -42,7 +42,7 @@ fs.writeFileSync(path.join(appDir, 'favicon.ico'), Buffer.concat([header, ...ent
 
 // --- apple-icon.png: full-bleed square (iOS rounds the corners itself) -----
 const inner = iconSvg.replace(/<svg[^>]*>/, '').replace('</svg>', '').replace(/<rect[^>]*\/>/, '')
-const appleSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#2f5d3a"/><g transform="translate(32 33) scale(.84) translate(-32 -32)">${inner}</g></svg>`
+const appleSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#0f2019"/><g transform="translate(32 33) scale(.84) translate(-32 -32)">${inner}</g></svg>`
 fs.writeFileSync(path.join(appDir, 'apple-icon.png'), await png(appleSvg, 180))
 
 // --- opengraph-image.png (1200x630) ----------------------------------------
