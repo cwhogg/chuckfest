@@ -19,6 +19,33 @@ it('parses single days, ranges, US dates, notes and CSV', () => {
   ])
 })
 
+it('understands dates typed the way people write them, using the trip year when none is given', () => {
+  const text = [
+    "July 10-20 Mom's 80th birthday family vacation",
+    'Jul 3 – Jul 5, holiday',
+    'June 25',
+    '8/15',
+    '7/10 - 7/12 wedding',
+    'Sept 4th to Sept 6th, 2028 next year',
+    'August 30 - September 2',
+    'Sat July 4, 2026',
+  ].join('\n')
+  expect(parseBlackouts(text, 2027)).toEqual([
+    { startDate: '2027-07-10', endDate: '2027-07-20', note: "Mom's 80th birthday family vacation" },
+    { startDate: '2027-07-03', endDate: '2027-07-05', note: 'holiday' },
+    { startDate: '2027-06-25', endDate: '2027-06-25', note: null },
+    { startDate: '2027-08-15', endDate: '2027-08-15', note: null },
+    { startDate: '2027-07-10', endDate: '2027-07-12', note: 'wedding' },
+    { startDate: '2028-09-04', endDate: '2028-09-06', note: 'next year' },
+    { startDate: '2027-08-30', endDate: '2027-09-02', note: null },
+    { startDate: '2026-07-04', endDate: '2026-07-04', note: 'Sat' },
+  ])
+  // Without a trip year, a date with no year is not guessed at.
+  expect(parseBlackouts('July 10-20 vacation')).toEqual([])
+  // Ordinary words and numbers in a note are not read as dates.
+  expect(parseBlackouts('2027-07-10 may be 3 of us, 50/50', 2027)).toEqual([{ startDate: '2027-07-10', endDate: '2027-07-10', note: 'may be 3 of us, 50/50' }])
+})
+
 describe('a blackout picked on the calendar', () => {
   it('accepts a range, a single day, and dates given in either order', () => {
     expect(checkBlackout({ startDate: '2027-07-10', endDate: '2027-07-12', note: " Ian's wedding " })).toEqual({ startDate: '2027-07-10', endDate: '2027-07-12', note: "Ian's wedding" })

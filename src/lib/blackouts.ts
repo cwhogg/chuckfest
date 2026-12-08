@@ -2,9 +2,31 @@ export type BlackoutInput = { startDate: string; endDate: string; note: string |
 
 const ISO = /\d{4}-\d{2}-\d{2}/g
 
-/** Turn US dates (7/4/2027, 07-04-2027) into ISO (2027-07-04). */
-function normalize(line: string): string {
-  return line.replace(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/g, (_, m, d, y) => `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`)
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const MONTH = '(jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\\.?'
+const DAY = '(\\d{1,2})(?:st|nd|rd|th)?'
+const YEAR = '(?:,?\\s*(20\\d{2}))?'
+const TO = '\\s*(?:-|–|—|to|through|thru)\\s*'
+const pad = (n: string | number) => String(n).padStart(2, '0')
+
+/**
+ * Rewrite every date on a line as ISO (2027-07-04). Understands 7/4/2027, 07-04-2027,
+ * 7/4, "July 4", "Jul 10-20" and "July 10 to July 20, 2027". A date written without a year
+ * takes the year written elsewhere on the line, or else `defaultYear` (the trip's year).
+ */
+function normalize(line: string, defaultYear?: number): string {
+  // Full numeric dates first, so their years are not mistaken for anything else.
+  let out = line.replace(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/g, (_, m, d, y) => `${y}-${pad(m)}-${pad(d)}`)
+  const year = out.match(/\b(20\d{2})\b/)?.[1] ?? (defaultYear ? String(defaultYear) : null)
+  if (!year) return out
+  const month = (name: string) => pad(MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1)
+  // "July 10-20" and "July 10-20, 2027": one month, two days.
+  out = out.replace(new RegExp(`\\b${MONTH}\\s+${DAY}${TO}${DAY}(?![/\\d])${YEAR}`, 'gi'), (_, m, d1, d2, y) => `${y ?? year}-${month(m)}-${pad(d1)} ${y ?? year}-${month(m)}-${pad(d2)}`)
+  // "July 10" and "July 10, 2027".
+  out = out.replace(new RegExp(`\\b${MONTH}\\s+${DAY}(?!\\d)${YEAR}`, 'gi'), (_, m, d, y) => `${y ?? year}-${month(m)}-${pad(d)}`)
+  // "7/10" with no year. Not "7-10": that reads as a range of days as easily as a date.
+  out = out.replace(/(?<![\d/-])(\d{1,2})\/(\d{1,2})(?![\d/])/g, (whole, m, d) => (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 1 && Number(d) <= 31 ? `${year}-${pad(m)}-${pad(d)}` : whole))
+  return out
 }
 
 /**
@@ -12,20 +34,22 @@ function normalize(line: string): string {
  * date is a single day; with two it's a range; any other text becomes the note.
  *   2027-07-04
  *   7/10/2027 - 7/12/2027, Ian's wedding
- *   start_date,end_date,note   (a CSV header line is ignored)
+ *   July 10-20 Mom's birthday        (no year: `defaultYear` is used)
+ *   start_date,end_date,note         (a CSV header line is ignored)
  */
-export function parseBlackouts(text: string): BlackoutInput[] {
+export function parseBlackouts(text: string, defaultYear?: number): BlackoutInput[] {
   const out: BlackoutInput[] = []
   for (const raw of text.split(/\r?\n/)) {
-    const line = normalize(raw)
+    const line = normalize(raw, defaultYear)
     const dates = line.match(ISO)
     if (!dates) continue
     const [a, b = a] = dates
     const note = line
       .replace(ISO, ' ')
-      .replace(/^[\s,;:–-]*(?:to\b|through\b|thru\b)?[\s,;:–-]*/i, '')
+      .replace(/^[\s,;:–—-]*(?:to\b|through\b|thru\b)?[\s,;:–—-]*/i, '')
       .replace(/^"|"$/g, '')
       .replace(/[\s,;:]+$/, '')
+      .replace(/\s+/g, ' ')
       .trim()
     out.push({ startDate: a <= b ? a : b, endDate: a <= b ? b : a, note: note || null })
   }
