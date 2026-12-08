@@ -10,6 +10,7 @@
   --color-bark: #5c4033;
   --color-pine: #2f5d3a;
   --color-pine-soft: #e8f0e6;
+  --color-night: #14291c;
   --color-lake: #3b6e8f;
   --color-lake-soft: #e4eef4;
   --color-gold: #c9a227;
@@ -42,5 +43,23 @@
   :focus-visible {
     outline: 2px solid var(--color-lake);
     outline-offset: 2px;
+  }
+}
+
+/* Landing page: the one bit of motion, the headline settling in on load. */
+@keyframes landing-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+  }
+}
+
+.landing-rise {
+  animation: landing-rise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-rise {
+    animation: none;
   }
 }

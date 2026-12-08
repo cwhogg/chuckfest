@@ -11,6 +11,7 @@ export function proxy(request: NextRequest) {
   return NextResponse.next()
 }
 
+// /media/landing-* are the public landing-page photos; every other /media image needs a session.
 export const config = {
-  matcher: ['/((?!api|login|_next/static|_next/image|favicon.ico|.*\\..*).*)'],
+  matcher: ['/((?!api|login|media/landing-|_next/static|_next/image|favicon.ico|.*\\..*).*)'],
 }

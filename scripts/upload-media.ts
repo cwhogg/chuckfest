@@ -1,5 +1,6 @@
 /**
- * Store a private image in the database (served to members at /media/<name>).
+ * Store an image in the database (served at /media/<name>). Images are members-only,
+ * except names starting with `landing-`, which the signed-out landing page shows to anyone.
  *   npx tsx scripts/upload-media.ts <name> <file>
  */
 import './env'
