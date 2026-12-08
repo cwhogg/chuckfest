@@ -53,7 +53,7 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
 
       <section>
         <h2 className="mb-2 text-lg font-semibold">Everyone</h2>
-        <div className="overflow-x-auto rounded-xl border border-line bg-card">
+        <div className="relative overflow-x-auto rounded-xl border border-line bg-card">
           <table className="w-full min-w-[44rem] text-sm">
             <thead>
               <tr>
@@ -113,7 +113,7 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
         <h2 className="mb-2 text-lg font-semibold">Date answers</h2>
         {a.options.length ? (
           <>
-            <div className="overflow-x-auto rounded-xl border border-line bg-card">
+            <div className="relative overflow-x-auto rounded-xl border border-line bg-card">
               <table className="w-full text-sm">
                 <thead>
                   <tr>
@@ -221,7 +221,7 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
             )}
           </p>
         </div>
-        <div className="overflow-x-auto rounded-xl border border-line bg-card">
+        <div className="relative overflow-x-auto rounded-xl border border-line bg-card">
           <table className="w-full text-sm">
             <thead>
               <tr>

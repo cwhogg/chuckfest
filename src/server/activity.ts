@@ -6,6 +6,15 @@ import { AUTOMATED } from '@/lib/device'
 import { describeAction } from '@/lib/activity-text'
 import type { Trip } from './trips'
 
+/** Marks entries made for an admin rather than by them at the screen. */
+function onBehalf(note: unknown): string {
+  if (typeof note !== 'string') return ''
+  if (/automated check/i.test(note)) return ' (an automated check; nothing changed)'
+  if (/browser (check|test)/i.test(note)) return ' (a test by Claude, undone straight away)'
+  if (/from chat|for the admin/i.test(note)) return ' (done for you by Claude)'
+  return ''
+}
+
 export type ActivityEntry = { id: string; at: Date; memberId: string | null; who: string; what: string; automated: boolean }
 
 /**
@@ -35,7 +44,7 @@ export async function getActivity(trip: Trip | null, opts: { includeChecks?: boo
     at: row.createdAt,
     memberId: row.memberId,
     who: (row.memberId && memberName(row.memberId)) || 'Someone no longer on the roster',
-    what: describeAction(row.action, row.details, { member: memberName, site: siteName }),
+    what: describeAction(row.action, row.details, { member: memberName, site: siteName }) + onBehalf(row.details.note),
     automated: row.action === 'auth.sign_in' && row.details.device === AUTOMATED,
   }))
   const signIns = log.filter((row) => row.action === 'auth.sign_in' && (opts.includeChecks || row.details.device !== AUTOMATED))
