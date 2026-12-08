@@ -21,7 +21,16 @@ import type { Db } from '@/db'
 import { weekday } from '@/lib/dates'
 import { createTrip, getActiveTrip, getDatePoll, listBlackouts } from '@/server/trips'
 import { getTodos } from '@/server/dashboard'
-import { addBlackout, importBlackouts, makeDateOptions } from '@/app/(app)/admin/actions'
+import {
+  addBlackout,
+  addDateOptionByHand,
+  changeStage,
+  changeStageFromForm,
+  importBlackouts,
+  makeDateOptions,
+  removeDateOptionByHand,
+} from '@/app/(app)/admin/actions'
+import { STAGE_GUIDE, stageChangeNote } from '@/lib/stage-guide'
 import { lockDateOption, respondToDate, unlockTripDates } from '@/app/(app)/dates/actions'
 
 const form = (fields: Record<string, string>) => {
@@ -115,6 +124,78 @@ describe('setting up the poll', () => {
     expect(starts).toContain('2027-08-04') // Aug 4 – 8 includes the noted Aug 5 and stays in
     const stored = await listBlackouts()
     expect(stored.map((b) => [b.startDate, b.blocking])).toEqual([['2027-07-30', true], ['2027-08-05', false]])
+  })
+
+  it('changing the stage by hand says what the new stage does, and what would make it do nothing', async () => {
+    expect(await changeStage('dates')).toEqual({
+      ok: true,
+      data: `The stage is now "Pick dates". ${STAGE_GUIDE.dates.now} There are no date options yet, so members have nothing to answer. Generate them on the Dates tab.`,
+    })
+    expect((await getActiveTrip())?.stage).toBe('dates')
+    await makeDateOptions(form(DEFAULTS))
+    expect(await changeStageFromForm(form({ stage: 'dates' }))).toEqual({ ok: true, data: `The stage is now "Pick dates". ${STAGE_GUIDE.dates.now}` })
+    expect(await changeStageFromForm(form({ stage: 'site' }))).toMatchObject({ ok: true, data: expect.stringContaining('Dates are not locked yet.') })
+    expect(await changeStageFromForm(form({ stage: 'permits' }))).toMatchObject({ ok: true, data: expect.stringContaining('No site is chosen yet') })
+    expect(await changeStageFromForm(form({ stage: 'kickoff' }))).toMatchObject({ ok: true, data: expect.stringContaining('Planning has not opened to members yet') })
+    // Archiving ends planning, so it is never a side effect of the stage picker.
+    expect(await changeStageFromForm(form({ stage: 'archive' }))).toEqual({ ok: false, error: 'Use the Archive button to archive the trip.' })
+    expect(await changeStageFromForm(form({ stage: 'nonsense' }))).toEqual({ ok: false, error: 'Unknown stage' })
+    expect((await getActiveTrip())?.stage).toBe('kickoff')
+    as(ann)
+    expect(await changeStage('dates')).toEqual({ ok: false, error: 'Admins only' })
+    as(admin)
+    expect(stageChangeNote('dates', { startDate: '2027-07-14', siteId: null }, 12)).toContain('Dates are already locked')
+    expect(stageChangeNote('site', { startDate: '2027-07-14', siteId: 'x' }, 12)).toContain('A site is already chosen')
+  })
+
+  it('an admin can add one option and remove one, without disturbing the rest', async () => {
+    await addBlackout(form({ startDate: '2027-07-30', endDate: '', note: 'Jason: Birthday - kid' }))
+    await addBlackout(form({ startDate: '2027-09-17', endDate: '', note: 'Alex: Birthday', blocking: 'no' }))
+    await makeDateOptions(form(DEFAULTS))
+    const before = (await getDatePoll(tripId, admin.id)).options
+    expect(before).toHaveLength(12)
+    as(ann)
+    await respondToDate(before[0].id, 'yes')
+    await respondToDate(before[1].id, 'maybe')
+    expect(await addDateOptionByHand(form({ startDate: '2027-09-08', endDate: '2027-09-12' }))).toEqual({ ok: false, error: 'Admins only' })
+    as(admin)
+
+    expect(await addDateOptionByHand(form({ startDate: '2027-09-08', endDate: '2027-09-12' }))).toEqual({
+      ok: true,
+      data: 'Added Sep 8 – 12 (4 nights). Nobody has answered it yet, so everyone is asked again.',
+    })
+    // Blackouts are reported, not enforced, when an admin adds an option by hand.
+    expect(await addDateOptionByHand(form({ startDate: '2027-07-28', endDate: '2027-08-01' }))).toMatchObject({
+      ok: true,
+      data: expect.stringContaining('It touches a blackout: Jul 30 (Jason: Birthday - kid).'),
+    })
+    expect(await addDateOptionByHand(form({ startDate: '2027-09-15', endDate: '2027-09-19' }))).toMatchObject({
+      ok: true,
+      data: expect.stringContaining('Voters will see this note on it: Sep 17 (Alex: Birthday).'),
+    })
+    expect(await addDateOptionByHand(form({ startDate: '2027-09-08', endDate: '2027-09-11' }))).toEqual({ ok: false, error: 'There is already an option that starts that day.' })
+    expect(await addDateOptionByHand(form({ startDate: '2027-09-08', endDate: '2027-09-08' }))).toEqual({ ok: false, error: 'The last day must be after the first day.' })
+    expect(await addDateOptionByHand(form({ startDate: '2027-09-01', endDate: '2027-09-30' }))).toEqual({ ok: false, error: 'That is more than two weeks. Check the dates.' })
+    expect(await addDateOptionByHand(form({ startDate: '', endDate: '' }))).toEqual({ ok: false, error: 'Pick the first and last day of the trip.' })
+
+    let poll = await getDatePoll(tripId, admin.id)
+    expect(poll.options).toHaveLength(15)
+    // Ann's answers to the original options are kept.
+    expect(poll.options.find((o) => o.id === before[0].id)).toMatchObject({ yes: 1 })
+    expect(poll.options.filter((o) => o.yes + o.maybe + o.no > 0)).toHaveLength(2)
+
+    expect(await removeDateOptionByHand(before[0].id)).toEqual({ ok: true, data: 'Removed Jun 2 – 6, with 1 answer.' })
+    expect(await removeDateOptionByHand(before[0].id)).toEqual({ ok: false, error: 'That option is no longer on the list.' })
+    poll = await getDatePoll(tripId, admin.id)
+    expect(poll.options).toHaveLength(14)
+    expect(poll.options.find((o) => o.id === before[1].id)).toMatchObject({ maybe: 1 })
+
+    // The locked dates cannot be removed from under the trip.
+    await lockDateOption(before[1].id)
+    expect(await removeDateOptionByHand(before[1].id)).toEqual({ ok: false, error: 'Those are the locked dates. Unlock them on the Dates page first.' })
+    as(ann)
+    expect(await removeDateOptionByHand(before[2].id)).toEqual({ ok: false, error: 'Admins only' })
+    as(admin)
   })
 
   it('only an admin can generate options, and bad input is refused', async () => {

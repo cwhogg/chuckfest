@@ -9,6 +9,7 @@ import { adminOrThrow } from '@/server/session'
 import { attempt } from '@/server/result'
 import {
   addBlackouts,
+  addDateOption,
   archiveTrip,
   chooseSite,
   createTrip,
@@ -17,6 +18,7 @@ import {
   getDatePoll,
   listBlackouts,
   removeBlackout,
+  removeDateOption,
   reopenTrip,
   setStage,
   updateLogistics,
@@ -31,6 +33,7 @@ import type { SendResult } from '@/server/notify'
 import { seedDefaultGear, removeGearItem } from '@/server/logistics'
 import { getSite } from '@/server/sites'
 import { overlaps, rangeLabel } from '@/lib/dates'
+import { stageChangeNote } from '@/lib/stage-guide'
 
 const all = () => revalidatePath('/', 'layout')
 
@@ -61,7 +64,17 @@ export async function changeStage(stage: TripStage) {
     if (stage === 'archive') await archiveTrip(admin.id, t.id)
     else await setStage(admin.id, t.id, stage)
     all()
+    if (stage === 'archive') return
+    const { options } = await getDatePoll(t.id, admin.id)
+    return stageChangeNote(stage, t, options.length)
   })
+}
+
+/** The "change the stage by hand" form on the Trip tab. */
+export async function changeStageFromForm(formData: FormData) {
+  const stage = String(formData.get('stage') ?? '') as TripStage
+  if (stage === 'archive') return attempt(async () => Promise.reject(new Error('Use the Archive button to archive the trip.')))
+  return changeStage(stage)
 }
 
 export async function reopenArchivedTrip() {
@@ -112,6 +125,45 @@ export async function makeDateOptions(formData: FormData) {
     ]
       .filter(Boolean)
       .join(' ')
+  })
+}
+
+/** Add one date option by hand. Blackouts are reported, not enforced: an admin may know better. */
+export async function addDateOptionByHand(formData: FormData) {
+  return attempt(async () => {
+    const admin = await adminOrThrow()
+    const t = await trip()
+    const startDate = isoDate(txt(formData, 'startDate'))
+    const endDate = isoDate(txt(formData, 'endDate'))
+    if (!startDate || !endDate) throw new Error('Pick the first and last day of the trip.')
+    const nights = daysInRange(startDate, endDate) - 1
+    if (nights < 1) throw new Error('The last day must be after the first day.')
+    if (nights > 14) throw new Error('That is more than two weeks. Check the dates.')
+    const range = { startDate, endDate }
+    await addDateOption(admin.id, t.id, range)
+    all()
+    const touching = (await listBlackouts()).filter((b) => overlaps(range, b))
+    const describe = (b: (typeof touching)[number]) => `${rangeLabel(b)}${b.note ? ` (${b.note})` : ''}`
+    const ruledOut = touching.filter((b) => b.blocking)
+    const noted = touching.filter((b) => !b.blocking)
+    return [
+      `Added ${rangeLabel(range)} (${nights} ${nights === 1 ? 'night' : 'nights'}). Nobody has answered it yet, so everyone is asked again.`,
+      ruledOut.length ? `It touches a blackout: ${ruledOut.map(describe).join('; ')}.` : '',
+      noted.length ? `Voters will see this note on it: ${noted.map(describe).join('; ')}.` : '',
+      !String(t.year).startsWith(startDate.slice(0, 4)) ? `Check the year: it does not start in ${t.year}.` : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+  })
+}
+
+export async function removeDateOptionByHand(id: string) {
+  return attempt(async () => {
+    const admin = await adminOrThrow()
+    const t = await trip()
+    const gone = await removeDateOption(admin.id, t.id, id)
+    all()
+    return `Removed ${rangeLabel(gone)}${gone.answers ? `, with ${gone.answers} ${gone.answers === 1 ? 'answer' : 'answers'}` : ''}.`
   })
 }
 

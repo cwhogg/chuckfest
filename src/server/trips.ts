@@ -111,6 +111,26 @@ export async function generateDateOptions(
   return windows.length
 }
 
+/** Add one window to the poll without touching the others or anyone's answers. */
+export async function addDateOption(actorId: string, tripId: string, range: { startDate: string; endDate: string }) {
+  const existing = await db.select().from(dateOptions).where(eq(dateOptions.tripYearId, tripId))
+  if (existing.some((o) => o.startDate === range.startDate)) throw new Error('There is already an option that starts that day.')
+  await db.insert(dateOptions).values({ tripYearId: tripId, startDate: range.startDate, endDate: range.endDate })
+  await audit(actorId, 'dates.add_option', { tripId, ...range })
+}
+
+/** Remove one window from the poll, along with the answers given for it. Returns how many answers went with it. */
+export async function removeDateOption(actorId: string, tripId: string, dateOptionId: string) {
+  const [o] = await db.select().from(dateOptions).where(and(eq(dateOptions.id, dateOptionId), eq(dateOptions.tripYearId, tripId)))
+  if (!o) throw new Error('That option is no longer on the list.')
+  const trip = await getTrip(tripId)
+  if (trip?.startDate === o.startDate && trip.endDate === o.endDate) throw new Error('Those are the locked dates. Unlock them on the Dates page first.')
+  const answers = await db.select({ memberId: dateResponses.memberId }).from(dateResponses).where(eq(dateResponses.dateOptionId, o.id))
+  await db.delete(dateOptions).where(eq(dateOptions.id, o.id))
+  await audit(actorId, 'dates.remove_option', { tripId, startDate: o.startDate, endDate: o.endDate, answers: answers.length })
+  return { ...o, answers: answers.length }
+}
+
 export async function setDateResponse(memberId: string, dateOptionId: string, status: DateResponse) {
   await db
     .insert(dateResponses)

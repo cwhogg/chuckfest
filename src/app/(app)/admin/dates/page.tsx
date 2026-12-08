@@ -3,8 +3,9 @@ import { requireAdmin } from '@/server/session'
 import { Badge, Button, Card, Empty, Field, inputClass } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
-import { rangeLabel } from '@/lib/dates'
-import { addBlackout, deleteBlackout, importBlackouts, makeDateOptions } from '../actions'
+import { rangeLabel, weekday } from '@/lib/dates'
+import { daysInRange } from '@/lib/blackouts'
+import { addBlackout, addDateOptionByHand, deleteBlackout, importBlackouts, makeDateOptions, removeDateOptionByHand } from '../actions'
 import { BlackoutPicker } from './blackout-picker'
 
 export const metadata = { title: 'Admin · Dates' }
@@ -66,41 +67,130 @@ export default async function AdminDatesPage() {
         <h2 className="text-lg font-semibold">2. Date options</h2>
         <p className="text-sm text-muted">
           {poll.options.length
-            ? `${poll.options.length} options are open; ${answered} of ${poll.memberCount} members have answered.`
-            : 'No options yet.'}{' '}
-          Regenerating replaces the options and clears answers.
+            ? `${poll.options.length} options are in the poll; ${answered} of ${poll.memberCount} members have answered at least one.`
+            : 'No options yet. Generate a set, or add them one at a time.'}
         </p>
-        <ActionForm action={makeDateOptions} className="mt-3 grid grid-cols-2 gap-3">
-          <Field label="From">
-            <input type="date" name="from" defaultValue={`${trip.year}-06-01`} className={inputClass} />
-          </Field>
-          <Field label="To">
-            <input type="date" name="to" defaultValue={`${trip.year}-08-31`} className={inputClass} />
-          </Field>
-          <Field label="Trips start on">
-            <select name="startWeekday" defaultValue="3" className={inputClass}>
-              {DAYS.map((d, i) => (
-                <option key={d} value={i}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Nights">
-            <input type="number" name="nights" min={1} max={10} defaultValue={4} className={inputClass} />
-          </Field>
-          {poll.options.length > 0 && (
-            <label className="col-span-2 flex items-center gap-2 text-sm">
-              <input type="checkbox" name="confirmReplace" className="h-4 w-4 accent-ember" />
-              Replace the current options and clear everyone&apos;s answers
-            </label>
-          )}
-          <div className="col-span-2">
-            <Button type="submit" size="sm">
-              {poll.options.length ? 'Regenerate options' : 'Generate options'}
+        {poll.options.length > 0 && (
+          <>
+            <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
+              {poll.options.map((o) => {
+                const answers = o.yes + o.maybe + o.no
+                return (
+                  <li key={o.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5 text-sm">
+                    <span>
+                      <span className="font-semibold">{rangeLabel(o)}</span>
+                      <span className="text-muted">
+                        {' '}
+                        · {DAYS[weekday(o.startDate)].slice(0, 3)} to {DAYS[weekday(o.endDate)].slice(0, 3)} · {daysInRange(o.startDate, o.endDate) - 1} nights
+                      </span>
+                      <span className="block text-xs text-muted">
+                        {answers ? `${o.yes} yes · ${o.maybe} maybe · ${o.no} no` : 'No answers yet'}
+                      </span>
+                    </span>
+                    <ActionButton
+                      action={removeDateOptionByHand.bind(null, o.id)}
+                      variant="quiet"
+                      size="sm"
+                      confirm={answers ? `Remove ${rangeLabel(o)} and its ${answers} ${answers === 1 ? 'answer' : 'answers'}?` : undefined}
+                    >
+                      Remove
+                    </ActionButton>
+                  </li>
+                )
+              })}
+            </ul>
+            <p className="mt-2 text-xs text-muted">Removing an option also removes the answers given for it. The other options keep theirs.</p>
+          </>
+        )}
+
+        <h3 className="mt-5 text-base font-semibold">Add one option</h3>
+        <ActionForm action={addDateOptionByHand} className="mt-2" successMessage={null} resetOnSuccess>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <Field label="First day">
+              <input type="date" name="startDate" required min={`${trip.year}-01-01`} max={`${trip.year}-12-31`} className={inputClass} />
+            </Field>
+            <Field label="Last day">
+              <input type="date" name="endDate" required min={`${trip.year}-01-01`} max={`${trip.year + 1}-01-15`} className={inputClass} />
+            </Field>
+            <Button type="submit" size="sm" className="col-span-2 h-11 sm:col-span-1">
+              Add option
             </Button>
           </div>
         </ActionForm>
+
+        {poll.options.length > 0 ? (
+          <details className="mt-5 border-t border-line pt-3 text-sm">
+            <summary className="cursor-pointer font-semibold text-lake">Replace every option with a new set</summary>
+            <p className="mt-2 text-muted">This removes all {poll.options.length} options and everyone&apos;s answers, then builds a fresh set that skips the blackout dates.</p>
+          <ActionForm action={makeDateOptions} className="mt-3 grid grid-cols-2 gap-3">
+            <Field label="From">
+              <input type="date" name="from" defaultValue={`${trip.year}-06-01`} className={inputClass} />
+            </Field>
+            <Field label="To">
+              <input type="date" name="to" defaultValue={`${trip.year}-08-31`} className={inputClass} />
+            </Field>
+            <Field label="Trips start on">
+              <select name="startWeekday" defaultValue="3" className={inputClass}>
+                {DAYS.map((d, i) => (
+                  <option key={d} value={i}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Nights">
+              <input type="number" name="nights" min={1} max={10} defaultValue={4} className={inputClass} />
+            </Field>
+            {poll.options.length > 0 && (
+              <label className="col-span-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" name="confirmReplace" className="h-4 w-4 accent-ember" />
+                Replace the current options and clear everyone&apos;s answers
+              </label>
+            )}
+            <div className="col-span-2">
+              <Button type="submit" size="sm">
+                {poll.options.length ? 'Regenerate options' : 'Generate options'}
+              </Button>
+            </div>
+          </ActionForm>
+          </details>
+        ) : (
+          <>
+            <h3 className="mt-5 text-base font-semibold">Generate a set</h3>
+            <p className="text-sm text-muted">One option for each week in the range, skipping any that touch a blackout date.</p>
+          <ActionForm action={makeDateOptions} className="mt-3 grid grid-cols-2 gap-3">
+            <Field label="From">
+              <input type="date" name="from" defaultValue={`${trip.year}-06-01`} className={inputClass} />
+            </Field>
+            <Field label="To">
+              <input type="date" name="to" defaultValue={`${trip.year}-08-31`} className={inputClass} />
+            </Field>
+            <Field label="Trips start on">
+              <select name="startWeekday" defaultValue="3" className={inputClass}>
+                {DAYS.map((d, i) => (
+                  <option key={d} value={i}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Nights">
+              <input type="number" name="nights" min={1} max={10} defaultValue={4} className={inputClass} />
+            </Field>
+            {poll.options.length > 0 && (
+              <label className="col-span-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" name="confirmReplace" className="h-4 w-4 accent-ember" />
+                Replace the current options and clear everyone&apos;s answers
+              </label>
+            )}
+            <div className="col-span-2">
+              <Button type="submit" size="sm">
+                {poll.options.length ? 'Regenerate options' : 'Generate options'}
+              </Button>
+            </div>
+          </ActionForm>
+          </>
+        )}
         <p className="mt-3 text-sm text-muted">Lock the winning dates from the Dates page.</p>
       </Card>
     </div>

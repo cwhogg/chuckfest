@@ -1,24 +1,14 @@
 import { requireAdmin } from '@/server/session'
 import { TRIP_STAGES } from '@/db/schema'
 import { getActiveTrip } from '@/server/trips'
-import { STAGE_LABELS } from '@/server/dashboard'
+import { STAGE_GUIDE, STAGE_NAMES } from '@/lib/stage-guide'
 import { Button, Card, Field, inputClass, cn } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { sendingProblems } from '@/server/health'
-import { announce, changeStage, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
+import { announce, changeStage, changeStageFromForm, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
 
 export const metadata = { title: 'Admin' }
-
-const STAGE_HELP: Record<(typeof TRIP_STAGES)[number], string> = {
-  kickoff: 'Set the date poll deadline, add blackout dates, then generate date options on the Dates tab. Generating them opens the poll.',
-  dates: 'Members mark dates. Reminders go out before the deadline. Lock the winner on the Dates page; that moves on to picking a site.',
-  site: 'Members vote on sites. Pick the site and backups on the Site tab; that moves on to permits and sets the permit alarms.',
-  permits: 'Permit alarms run. Track lotteries and log results on Permits.',
-  group: "Members confirm they're in, sort rides and gear.",
-  trip: 'Logistics page and emergency trip plans go out.',
-  archive: 'Moves the trip into History with everyone who was in.',
-}
 
 export default async function AdminTripPage() {
   await requireAdmin()
@@ -70,34 +60,102 @@ export default async function AdminTripPage() {
   }
 
   const current = TRIP_STAGES.indexOf(trip.stage)
+  const guide = STAGE_GUIDE[trip.stage]
+  const nextStage = TRIP_STAGES[current + 1] as (typeof TRIP_STAGES)[number] | undefined
   return (
     <div className="space-y-6">
       {warnings}
       <section>
         <h1 className="text-2xl font-semibold">Chuckfest {trip.year}</h1>
-        <ol className="mt-3 grid gap-2 sm:grid-cols-7">
+        <p className="mt-1 text-sm text-muted">
+          The stage decides what members are asked to do on Home and which reminders go out. It usually moves on by itself as you work through the tabs.
+        </p>
+        <ol className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-7" aria-label="Trip stages">
           {TRIP_STAGES.map((s, i) => (
-            <li key={s}>
-              <div className={cn('h-full rounded-lg border p-2 text-sm', i === current ? 'border-gold bg-gold-soft' : i < current ? 'border-pine-soft bg-pine-soft' : 'border-line bg-card')}>
-                <p className="font-semibold">
-                  {i + 1}. {STAGE_LABELS[s]}
-                </p>
-                {i !== current && (
-                  <ActionButton
-                    action={changeStage.bind(null, s)}
-                    variant="quiet"
-                    size="sm"
-                    className="-ml-2 mt-1"
-                    confirm={s === 'archive' ? `Archive Chuckfest ${trip.year} into History? This ends planning for ${trip.year}.` : undefined}
-                  >
-                    {i < current ? 'Go back' : 'Move here'}
-                  </ActionButton>
-                )}
-              </div>
+            <li
+              key={s}
+              aria-current={i === current ? 'step' : undefined}
+              className={cn(
+                'rounded-lg border px-2.5 py-2 text-sm',
+                i === current ? 'border-gold bg-gold-soft' : i < current ? 'border-pine-soft bg-pine-soft' : 'border-line bg-card',
+              )}
+            >
+              <p className={cn('font-semibold', i > current && 'text-muted')}>
+                {i + 1}. {STAGE_NAMES[s]}
+              </p>
+              <p className={cn('text-xs', i === current ? 'font-semibold text-bark' : i < current ? 'text-pine' : 'text-muted')}>
+                {i === current ? 'You are here' : i < current ? 'Done' : i === current + 1 ? 'Next' : '\u00a0'}
+              </p>
             </li>
           ))}
         </ol>
-        <p className="mt-2 text-sm text-muted">Now: {STAGE_HELP[trip.stage]}</p>
+        <Card className="mt-3">
+          <dl className="grid gap-x-4 gap-y-2 text-[15px] sm:grid-cols-[auto_1fr]">
+            <dt className="font-semibold">Now: {STAGE_NAMES[trip.stage]}</dt>
+            <dd>{guide.now}</dd>
+            {guide.next && nextStage && (
+              <>
+                <dt className="font-semibold">Next: {STAGE_NAMES[nextStage]}</dt>
+                <dd>
+                  {guide.next.how}{' '}
+                  {guide.next.href && (
+                    <a href={guide.next.href} className="font-semibold text-lake">
+                      {guide.next.linkLabel}
+                    </a>
+                  )}
+                  {!guide.next.auto && (
+                    <span className="mt-2 block">
+                      <ActionButton
+                        action={changeStage.bind(null, nextStage)}
+                        size="sm"
+                        confirm={nextStage === 'archive' ? `Archive Chuckfest ${trip.year} into History? This ends planning for ${trip.year}.` : undefined}
+                      >
+                        {nextStage === 'archive' ? `Archive Chuckfest ${trip.year}` : `Move on to ${STAGE_NAMES[nextStage]}`}
+                      </ActionButton>
+                    </span>
+                  )}
+                </dd>
+              </>
+            )}
+          </dl>
+          <details className="mt-4 border-t border-line pt-3 text-sm">
+            <summary className="cursor-pointer font-semibold text-lake">Change the stage by hand</summary>
+            <p className="mt-2 text-muted">
+              Use this to go back a step or skip ahead. It changes what members are asked and which reminders go out. It does not delete dates, votes or
+              anything else.
+            </p>
+            <ActionForm action={changeStageFromForm} className="mt-2" successMessage={null}>
+              <div className="flex flex-wrap items-end gap-2">
+                <Field label="Stage">
+                  <select name="stage" defaultValue={trip.stage} key={trip.stage} className={inputClass}>
+                    {TRIP_STAGES.filter((s) => s !== 'archive').map((s, i) => (
+                      <option key={s} value={s}>
+                        {i + 1}. {STAGE_NAMES[s]}
+                        {s === trip.stage ? ' (now)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Button type="submit" size="sm" variant="secondary" className="h-11">
+                  Change stage
+                </Button>
+              </div>
+            </ActionForm>
+            {nextStage !== 'archive' && (
+              <div className="mt-3">
+                <ActionButton
+                  action={changeStage.bind(null, 'archive')}
+                  variant="quiet"
+                  size="sm"
+                  className="-ml-3"
+                  confirm={`Archive Chuckfest ${trip.year} into History? This ends planning for ${trip.year}.`}
+                >
+                  Archive Chuckfest {trip.year}
+                </ActionButton>
+              </div>
+            )}
+          </details>
+        </Card>
       </section>
 
       <Card>
