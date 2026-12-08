@@ -116,6 +116,8 @@ export const sites = pgTable('sites', {
   // Permit rules
   permitType: text('permit_type', { enum: ['rolling', 'fixed_date', 'lottery'] }),
   permitAdvanceDays: integer('permit_advance_days'),
+  // Some agencies release "N months ahead, to the day" rather than a number of days. Wins over days when set.
+  permitAdvanceMonths: integer('permit_advance_months'),
   permitOpenTime: text('permit_open_time').notNull().default('07:00'),
   permitFixedOpenDate: text('permit_fixed_open_date'), // "MM-DD"
   permitLotteryOpen: text('permit_lottery_open'), // "MM-DD"
@@ -468,8 +470,9 @@ export const notifications = pgTable(
     recipient: text('recipient').notNull(),
     channel: text('channel', { enum: ['email', 'sms'] }).notNull(),
     subject: text('subject'),
-    status: text('status', { enum: ['sent', 'skipped', 'failed'] }).notNull(),
+    status: text('status', { enum: ['sending', 'sent', 'skipped', 'failed'] }).notNull(),
     error: text('error'),
+    attempts: integer('attempts').notNull().default(1),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('notifications_dedupe_idx').on(t.dedupeKey, t.channel)],

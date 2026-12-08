@@ -26,6 +26,9 @@ export function LoginForm({ next }: { next: string }) {
         <p className="mt-1.5 text-[17px] text-card/85">
           If {email} is on the Chuckfest roster, a sign-in link is on its way. It expires in 30 minutes.
         </p>
+        <button type="button" onClick={() => setState('idle')} className="mt-3 text-[15px] font-semibold text-gold underline underline-offset-4">
+          Use a different email
+        </button>
       </div>
     )
   }

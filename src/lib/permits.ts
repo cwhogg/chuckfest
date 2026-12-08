@@ -9,6 +9,8 @@ export type PermitRules = {
   name: string
   permitType: 'rolling' | 'fixed_date' | 'lottery' | null
   permitAdvanceDays: number | null
+  /** "N months ahead, to the day". Wins over days when set. */
+  permitAdvanceMonths?: number | null
   permitOpenTime: string | null
   permitFixedOpenDate: string | null // "MM-DD"
   permitLotteryOpen: string | null // "MM-DD"
@@ -19,6 +21,23 @@ export function addDays(isoDate: string, days: number): string {
   const [y, m, d] = isoDate.split('-').map(Number)
   const t = Date.UTC(y, m - 1, d) + days * 86_400_000
   return new Date(t).toISOString().slice(0, 10)
+}
+
+/**
+ * Subtract (or add) calendar months, keeping the day of the month. When that day does
+ * not exist in the target month (Aug 31 minus 6 months), the month's last day is used.
+ */
+export function addMonths(isoDate: string, months: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const first = new Date(Date.UTC(y, m - 1 + months, 1))
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate()
+  return new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(d, lastDay))).toISOString().slice(0, 10)
+}
+
+/** True for a 24-hour "HH:MM" time such as "07:00". */
+export function isClockTime(value: string | null | undefined): boolean {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value ?? '')
+  return !!match && Number(match[1]) < 24 && Number(match[2]) < 60
 }
 
 function parseTime(time: string | null): string {
@@ -50,6 +69,7 @@ export function permitOpensAt(site: PermitRules, tripStart: string): Date | null
   const time = site.permitOpenTime
   switch (site.permitType) {
     case 'rolling': {
+      if (site.permitAdvanceMonths) return pacificInstant(addMonths(tripStart, -site.permitAdvanceMonths), time)
       if (!site.permitAdvanceDays) return null
       return pacificInstant(addDays(tripStart, -site.permitAdvanceDays), time)
     }
@@ -58,8 +78,13 @@ export function permitOpensAt(site: PermitRules, tripStart: string): Date | null
       return pacificInstant(yearlyDateBefore(site.permitFixedOpenDate, tripStart), time)
     }
     case 'lottery': {
-      if (!isMonthDay(site.permitLotteryOpen)) return null
-      return pacificInstant(yearlyDateBefore(site.permitLotteryOpen, tripStart), time)
+      // A yearly lottery opens on a fixed date. A date that is present but malformed is an error, not a fallback.
+      if (site.permitLotteryOpen) return isMonthDay(site.permitLotteryOpen) ? pacificInstant(yearlyDateBefore(site.permitLotteryOpen, tripStart), time) : null
+      // A weekly lottery (Yosemite) opens a set number of days before the Sunday that starts the trip's Sunday-to-Saturday week.
+      if (!site.permitAdvanceDays) return null
+      const [y, m, d] = tripStart.split('-').map(Number)
+      const sunday = addDays(tripStart, -new Date(Date.UTC(y, m - 1, d)).getUTCDay())
+      return pacificInstant(addDays(sunday, -site.permitAdvanceDays), time)
     }
     default:
       return null

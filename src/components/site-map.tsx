@@ -22,12 +22,12 @@ const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 function pinColor(site: MapSite) {
-  if (site.highlight === 'chosen') return '#c9a227'
+  if (site.highlight === 'chosen') return '#f2b01e'
   const s = site.totalScore ?? 0
-  return s >= 75 ? '#2f5d3a' : s >= 68 ? '#3b6e8f' : '#7a7067'
+  return s >= 75 ? '#1f5135' : s >= 68 ? '#24678a' : '#647068'
 }
 
-function makeOverlay(def: LayerDef): L.Layer {
+function makeOverlay(def: LayerDef, onSmoke: (note: string) => void): L.Layer {
   if (def.kind === 'feature') {
     return esri.featureLayer({
       url: def.url,
@@ -53,9 +53,15 @@ function makeOverlay(def: LayerDef): L.Layer {
     onEachFeature: (f, layer) => layer.bindPopup(`Smoke: ${esc(f.properties?.density)}`),
   })
   fetch('/api/layers/smoke')
-    .then((r) => r.json())
-    .then((data) => group.addData(data))
-    .catch(() => {})
+    .then((r) => {
+      if (!r.ok) throw new Error(String(r.status))
+      return r.json()
+    })
+    .then((data: { date: string | null; unavailable?: boolean; features: unknown[] }) => {
+      group.addData(data as unknown as GeoJSON.GeoJsonObject)
+      onSmoke(data.unavailable || !data.date ? 'Smoke data could not be loaded just now.' : `Smoke as of ${data.date}${data.features.length ? '' : ': none over California'}.`)
+    })
+    .catch(() => onSmoke('Smoke data could not be loaded just now.'))
   return group
 }
 
@@ -78,6 +84,10 @@ export function SiteMap({
   const overlays = useRef(new Map<string, L.Layer>())
   const [active, setActive] = useState<string[]>(() => initialLayers ?? MAP_LAYERS.filter((l) => l.defaultOn).map((l) => l.id))
   const [panelOpen, setPanelOpen] = useState(false)
+  const [smokeNote, setSmokeNote] = useState<string | null>(null)
+  // The map may be created while hidden (the phone list view); it is fitted once it has a size.
+  const fit = useRef<() => void>(() => {})
+  const needsFit = useRef(true)
 
   // Create the map once.
   useEffect(() => {
@@ -86,7 +96,10 @@ export function SiteMap({
     L.tileLayer(BASEMAP.url, { attribution: BASEMAP.attribution, maxZoom: BASEMAP.maxZoom }).addTo(m)
     markers.current = L.layerGroup().addTo(m)
     map.current = m
-    const ro = new ResizeObserver(() => m.invalidateSize())
+    const ro = new ResizeObserver(() => {
+      m.invalidateSize()
+      if (needsFit.current) fit.current()
+    })
     ro.observe(el.current)
     const layers = overlays.current
     return () => {
@@ -107,7 +120,7 @@ export function SiteMap({
       const radius = 7 + Math.min(s.votes, 6) * 1.5
       L.circleMarker([s.latitude, s.longitude], {
         radius,
-        color: s.highlight === 'backup' ? '#c9a227' : '#fffdf9',
+        color: s.highlight === 'backup' ? '#f2b01e' : '#fdfdfb',
         weight: s.highlight ? 3 : 2,
         fillColor: pinColor(s),
         fillOpacity: 0.95,
@@ -115,12 +128,19 @@ export function SiteMap({
         .bindPopup(
           `<div style="font-family:inherit;min-width:160px"><b style="font-size:14px">${esc(s.name)}</b><br>` +
             `${s.totalScore != null ? `Score ${s.totalScore}/100 · ` : ''}${s.votes} vote${s.votes === 1 ? '' : 's'}<br>` +
-            `<a href="/sites/${s.id}" style="color:#3b6e8f;font-weight:600">View site</a></div>`,
+            `<a href="/sites/${s.id}" style="color:#24678a;font-weight:600">View site</a></div>`,
         )
         .addTo(group)
     }
-    if (focus) m.setView([focus.latitude, focus.longitude], focus.zoom ?? 11)
-    else if (sites.length > 1) m.fitBounds(L.latLngBounds(sites.map((s) => [s.latitude, s.longitude])), { padding: [30, 30], maxZoom: 9 })
+    fit.current = () => {
+      const size = m.getSize()
+      if (!size.x || !size.y) return // hidden: try again when it is shown
+      if (focus) m.setView([focus.latitude, focus.longitude], focus.zoom ?? 11)
+      else if (sites.length > 1) m.fitBounds(L.latLngBounds(sites.map((s) => [s.latitude, s.longitude])), { padding: [30, 30], maxZoom: 9 })
+      needsFit.current = false
+    }
+    needsFit.current = true
+    fit.current()
   }, [sites, focus])
 
   // Overlays follow the toggles.
@@ -131,7 +151,7 @@ export function SiteMap({
       const on = active.includes(def.id)
       let layer = overlays.current.get(def.id)
       if (on && !layer) {
-        layer = makeOverlay(def)
+        layer = makeOverlay(def, setSmokeNote)
         overlays.current.set(def.id, layer)
       }
       if (!layer) continue
@@ -172,6 +192,7 @@ export function SiteMap({
                   <span>
                     <span className="block text-sm font-semibold text-ink">{l.label}</span>
                     <span className="block text-xs text-muted">{l.hint}</span>
+                    {l.kind === 'smoke' && active.includes(l.id) && smokeNote && <span className="block text-xs font-semibold text-ink">{smokeNote}</span>}
                   </span>
                 </label>
               ))}

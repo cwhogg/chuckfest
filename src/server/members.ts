@@ -1,7 +1,7 @@
 import 'server-only'
-import { and, asc, eq, ne, sql } from 'drizzle-orm'
+import { and, asc, eq, like, ne, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { members, sessions } from '@/db/schema'
+import { members, sessions, verifications } from '@/db/schema'
 import { newToken } from '@/lib/tokens'
 import { audit } from './trips'
 
@@ -105,10 +105,56 @@ export async function personalLinkFor(memberId: string): Promise<string> {
   return personalLinkPath(token)
 }
 
-/** Replace a member's personal link (e.g. if it leaked). The old link stops working. */
+/**
+ * Replace a member's personal link (e.g. if it leaked). The old link stops working and
+ * anyone already signed in as that member, on any device, is signed out.
+ */
 export async function reissuePersonalLink(actorId: string, memberId: string): Promise<string> {
   const token = newToken()
   await db.update(members).set({ personalLinkToken: token }).where(eq(members.id, memberId))
+  await db.delete(sessions).where(eq(sessions.userId, memberId))
   await audit(actorId, 'member.personal_link_reissue', { memberId })
   return personalLinkPath(token)
+}
+
+// ---------------------------------------------------------------------------
+// Changing your own email: takes effect when the link sent to the new address is opened
+// ---------------------------------------------------------------------------
+
+const EMAIL_CHANGE = 'email-change:'
+const EMAIL_CHANGE_HOURS = 24
+
+/** Start an email change. Returns the confirmation token to put in the link. */
+export async function requestEmailChange(memberId: string, newEmail: string): Promise<{ token: string; email: string }> {
+  const email = newEmail.trim().toLowerCase()
+  if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('That email address looks wrong')
+  const me = await getMemberById(memberId)
+  if (!me) throw new Error('Unknown member')
+  if (me.email === email) throw new Error('That is already your email address')
+  const [taken] = await db.select({ id: members.id }).from(members).where(eq(members.email, email))
+  if (taken) throw new Error('Another member already uses that email address')
+  // One pending change per member.
+  await db.delete(verifications).where(and(like(verifications.identifier, `${EMAIL_CHANGE}%`), like(verifications.value, `%"memberId":"${memberId}"%`)))
+  const token = newToken()
+  await db.insert(verifications).values({
+    identifier: `${EMAIL_CHANGE}${token}`,
+    value: JSON.stringify({ memberId, email }),
+    expiresAt: new Date(Date.now() + EMAIL_CHANGE_HOURS * 3_600_000),
+  })
+  return { token, email }
+}
+
+/** Finish an email change from the emailed link. Returns the new address, or null if the link is no good. */
+export async function confirmEmailChange(token: string): Promise<string | null> {
+  const [row] = await db.select().from(verifications).where(eq(verifications.identifier, `${EMAIL_CHANGE}${token}`))
+  if (!row) return null
+  await db.delete(verifications).where(eq(verifications.id, row.id))
+  if (row.expiresAt < new Date()) return null
+  const { memberId, email } = JSON.parse(row.value) as { memberId: string; email: string }
+  const [taken] = await db.select({ id: members.id }).from(members).where(and(eq(members.email, email), ne(members.id, memberId)))
+  if (taken) return null
+  const [updated] = await db.update(members).set({ email }).where(eq(members.id, memberId)).returning({ id: members.id })
+  if (!updated) return null
+  await audit(memberId, 'member.email_change', { memberId })
+  return email
 }

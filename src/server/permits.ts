@@ -16,9 +16,10 @@ import { permitOpensAt } from '@/lib/permits'
 import { audit } from './trips'
 
 /**
- * Create (or refresh) a permit window for the chosen site and each backup, for
- * the locked trip start date. Windows for sites no longer in the plan are removed
- * unless someone already logged an attempt on them.
+ * Create (or refresh) a permit window for the chosen site and each backup, for the
+ * locked trip start date. A site's existing window is moved to the new date, so the
+ * people assigned to it stay assigned. Windows for sites no longer in the plan are
+ * removed unless someone already logged a result on them.
  */
 export async function syncPermitWindows(actorId: string, tripId: string) {
   const [trip] = await db.select().from(tripYears).where(eq(tripYears.id, tripId))
@@ -27,32 +28,42 @@ export async function syncPermitWindows(actorId: string, tripId: string) {
   const siteIds = [trip.siteId, ...backups.map((b) => b.siteId)].filter((x): x is string => !!x)
   if (!siteIds.length) throw new Error('Choose a site first')
 
+  const hasResult = async (windowId: string) => {
+    const attempts = await db.select({ outcome: permitAttempts.outcome }).from(permitAttempts).where(eq(permitAttempts.windowId, windowId))
+    return attempts.some((a) => a.outcome !== 'pending')
+  }
+  const existing = await db.select().from(permitWindows).where(eq(permitWindows.tripYearId, tripId))
   const planSites = await db.select().from(sites).where(inArray(sites.id, siteIds))
   const skipped: string[] = []
   for (const site of planSites) {
     const opensAt = permitOpensAt(site, trip.startDate)
+    const mine = existing.filter((w) => w.siteId === site.id)
+    const keep = mine.find((w) => w.targetStartDate === trip.startDate) ?? mine[0]
+    for (const extra of mine.filter((w) => w.id !== keep?.id)) {
+      if (!(await hasResult(extra.id))) await db.delete(permitWindows).where(eq(permitWindows.id, extra.id))
+    }
     if (!opensAt) {
       skipped.push(site.name)
       continue
     }
-    await db
-      .insert(permitWindows)
-      .values({ tripYearId: tripId, siteId: site.id, targetStartDate: trip.startDate, opensAt })
-      .onConflictDoUpdate({
-        target: [permitWindows.tripYearId, permitWindows.siteId, permitWindows.targetStartDate],
-        set: { opensAt },
-      })
+    if (keep) await db.update(permitWindows).set({ targetStartDate: trip.startDate, opensAt }).where(eq(permitWindows.id, keep.id))
+    else await db.insert(permitWindows).values({ tripYearId: tripId, siteId: site.id, targetStartDate: trip.startDate, opensAt })
   }
-
-  const existing = await db.select().from(permitWindows).where(eq(permitWindows.tripYearId, tripId))
-  for (const w of existing) {
-    const stale = !siteIds.includes(w.siteId) || w.targetStartDate !== trip.startDate
-    if (!stale) continue
-    const attempts = await db.select({ outcome: permitAttempts.outcome }).from(permitAttempts).where(eq(permitAttempts.windowId, w.id))
-    if (attempts.every((a) => a.outcome === 'pending')) await db.delete(permitWindows).where(eq(permitWindows.id, w.id))
+  for (const w of existing.filter((w) => !siteIds.includes(w.siteId))) {
+    if (!(await hasResult(w.id))) await db.delete(permitWindows).where(eq(permitWindows.id, w.id))
   }
   await audit(actorId, 'permits.sync', { tripId, skipped })
   return { skipped }
+}
+
+/**
+ * Bring permit windows in line with the plan after dates, the site, a backup or a
+ * site's permit rule changes. Does nothing until both dates and a site are set.
+ */
+export async function refreshPermitWindows(actorId: string, tripId: string) {
+  const [trip] = await db.select().from(tripYears).where(eq(tripYears.id, tripId))
+  if (!trip?.startDate || !trip.siteId) return null
+  return syncPermitWindows(actorId, tripId)
 }
 
 export async function getPermitPlan(tripId: string) {
@@ -60,7 +71,9 @@ export async function getPermitPlan(tripId: string) {
     .select({ window: permitWindows, site: sites })
     .from(permitWindows)
     .innerJoin(sites, eq(sites.id, permitWindows.siteId))
-    .where(eq(permitWindows.tripYearId, tripId))
+    .innerJoin(tripYears, eq(tripYears.id, permitWindows.tripYearId))
+    // Only windows for the dates currently locked; while dates are unlocked there are none to show.
+    .where(and(eq(permitWindows.tripYearId, tripId), eq(tripYears.startDate, permitWindows.targetStartDate)))
     .orderBy(asc(permitWindows.opensAt))
   const windowIds = windows.map((w) => w.window.id)
   const attempts = windowIds.length
@@ -149,12 +162,14 @@ export async function alarmRecipients(windowId: string) {
   return [...byId.values()]
 }
 
+/** Windows that have not opened yet, for trips whose locked dates still match the window. */
 export async function upcomingWindows(now = new Date()) {
   return db
     .select({ window: permitWindows, site: sites })
     .from(permitWindows)
     .innerJoin(sites, eq(sites.id, permitWindows.siteId))
-    .where(gt(permitWindows.opensAt, now))
+    .innerJoin(tripYears, eq(tripYears.id, permitWindows.tripYearId))
+    .where(and(gt(permitWindows.opensAt, now), eq(tripYears.startDate, permitWindows.targetStartDate)))
 }
 
 // ---------------------------------------------------------------------------

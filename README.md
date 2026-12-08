@@ -10,7 +10,6 @@ Stack: Next.js 16 (App Router, server actions) on Vercel, Neon Postgres via Driz
 npm install
 cp .env.local.example .env.local   # fill in DATABASE_URL, BETTER_AUTH_SECRET, RESEND_API_KEY
 npm run db:migrate                 # apply migrations in drizzle/
-npm run import:legacy              # one-time copy from the old Supabase app (re-runnable)
 npm run dev
 ```
 
@@ -25,6 +24,12 @@ Sign in locally without email: `npx tsx scripts/dev-link.ts you@example.com` pri
 - `src/app/api/cron/run`: runs every 5 minutes (see `vercel.json`): permit alarms (3 days, 1 day, 15 minutes before), poll nudges, lottery reminders, pre-trip briefing and emergency trip plans.
 - `src/lib/map-layers.ts`: map overlays, read live from NIFC, CAL FIRE, MTBS, NOAA, USFS, NPS and USGS.
 
+## Email
+
+Mail is sent through Resend from the address in `RESEND_FROM_EMAIL`, which must be on a domain verified in Resend. Without it the app falls back to Resend's test sender, which only reaches the Resend account owner, and Admin shows a warning. `scripts/setup-email-domain.ts` sets up a domain end to end (Resend, Vercel DNS, the Vercel variable); see the comment at the top of the file. Set `RESEND_REPLY_TO` if replies should go somewhere.
+
+A failed send is retried by the next scheduled run, up to three attempts. Links in emails sign the member in and expire after a week; a member's personal link (Admin → Members) is permanent until an admin replaces it.
+
 ## Roles
 
 Admins (at least 2 at all times) run the trip from `/admin`. Members sign in by emailed magic link or by their personal link, which admins can copy from Admin → Members.
@@ -32,6 +37,10 @@ Admins (at least 2 at all times) run the trip from `/admin`. Members sign in by 
 ## Tests
 
 `npm test` runs unit tests and database tests against an in-memory Postgres (PGlite).
+
+## The old import
+
+`npm run import:legacy` copied members, sites and past trips from the old Supabase app. It has been run. It refuses to run again once members have real email addresses, because it would overwrite them; do not use `--force` unless you intend to reset that data.
 
 ## One-time site search
 

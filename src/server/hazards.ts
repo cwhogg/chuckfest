@@ -17,11 +17,15 @@ const SOURCES = [
   },
 ]
 
+export type HazardReport = { hazards: Hazard[]; unavailable: ('active' | 'burn')[] }
+
 /**
  * Fires burning now, or burned in the last 5 years, within `miles` of a point.
- * Cached for 6 hours; returns [] if a source is unreachable rather than failing the page.
+ * Cached for 6 hours. A source that cannot be reached is reported in `unavailable`
+ * rather than failing the page, so "no fires" is never confused with "could not check".
  */
-export async function nearbyFireHazards(lat: number, lng: number, miles = 3): Promise<Hazard[]> {
+export async function nearbyFireHazards(lat: number, lng: number, miles = 3): Promise<HazardReport> {
+  const unavailable: ('active' | 'burn')[] = []
   const results = await Promise.all(
     SOURCES.map(async (src) => {
       const params = new URLSearchParams({
@@ -37,16 +41,18 @@ export async function nearbyFireHazards(lat: number, lng: number, miles = 3): Pr
       })
       try {
         const res = await fetch(`${src.url}?${params}`, { next: { revalidate: 6 * 3600 }, signal: AbortSignal.timeout(8000) })
-        if (!res.ok) return []
-        const data = (await res.json()) as { features?: { attributes: Record<string, unknown> }[] }
-        return (data.features ?? []).map((f) => ({ kind: src.kind, ...src.map(f.attributes) }))
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = (await res.json()) as { features?: { attributes: Record<string, unknown> }[]; error?: unknown }
+        if (data.error || !Array.isArray(data.features)) throw new Error('Unexpected response')
+        return data.features.map((f) => ({ kind: src.kind, ...src.map(f.attributes) }))
       } catch {
+        unavailable.push(src.kind)
         return []
       }
     }),
   )
   const seen = new Set<string>()
-  return results
+  const hazards = results
     .flat()
     .filter((h) => {
       const key = `${h.name.toLowerCase()}|${h.year}`
@@ -55,4 +61,5 @@ export async function nearbyFireHazards(lat: number, lng: number, miles = 3): Pr
       return true
     })
     .sort((a, b) => (a.kind === b.kind ? (b.year ?? 0) - (a.year ?? 0) : a.kind === 'active' ? -1 : 1))
+  return { hazards, unavailable }
 }

@@ -1,3 +1,4 @@
+import { requireAdmin } from '@/server/session'
 import Link from 'next/link'
 import { getActiveTrip, getBackups, getVotes } from '@/server/trips'
 import { listSites } from '@/server/sites'
@@ -8,6 +9,7 @@ import { saveSiteChoice } from '../actions'
 export const metadata = { title: 'Admin · Site' }
 
 export default async function AdminSitePage() {
+  await requireAdmin()
   const trip = await getActiveTrip()
   if (!trip) return <Empty>Start a trip first.</Empty>
   const [sites, votes, backups] = await Promise.all([listSites(), getVotes(trip.id), getBackups(trip.id)])

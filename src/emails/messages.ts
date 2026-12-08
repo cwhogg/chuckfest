@@ -22,6 +22,16 @@ function build(heading: string, paragraphs: string[], cta: { label: string; url:
   }
 }
 
+/** Sent to the NEW address when a member changes their email. */
+export function emailChange(url: string): Message {
+  return build(
+    'Confirm your new email for Chuckfest',
+    ['Someone, hopefully you, asked to use this address for Chuckfest. Open the link within 24 hours to confirm. If it was not you, ignore this email and nothing changes.'],
+    { label: 'Confirm this address', url },
+    'confirm your new email:',
+  )
+}
+
 export type PollKind = 'dates' | 'sites' | 'attendance'
 
 const POLL_COPY: Record<PollKind, { ask: string; cta: string }> = {

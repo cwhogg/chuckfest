@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { AlertTriangle, ExternalLink, Flame } from 'lucide-react'
 import { requireMember } from '@/server/session'
@@ -23,6 +24,38 @@ export async function generateMetadata({ params }: PageProps<'/sites/[id]'>) {
   return { title: site?.name ?? 'Site' }
 }
 
+/** Loaded after the rest of the page: the fire services can take several seconds to answer. */
+async function NearbyFires({ latitude, longitude }: { latitude: number; longitude: number }) {
+  const { hazards, unavailable } = await nearbyFireHazards(latitude, longitude)
+  return (
+    <>
+      {hazards.length > 0 && (
+        <Card className="border-ember bg-ember-soft">
+          <p className="flex items-center gap-2 font-semibold text-ember">
+            <Flame size={18} /> Fire within 3 miles
+          </p>
+          <ul className="mt-1 space-y-0.5 text-sm text-ink">
+            {hazards.map((h) => (
+              <li key={`${h.name}-${h.year}`}>
+                {h.kind === 'active' ? 'Burning now: ' : `Burned in ${h.year}: `}
+                {h.name}
+                {h.acres ? ` (${Math.round(h.acres).toLocaleString()} acres)` : ''}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {unavailable.length > 0 && (
+        <p className="rounded-lg border border-line bg-card px-3 py-2 text-sm text-muted">
+          <AlertTriangle size={14} className="mr-1 inline" />
+          {unavailable.length === 2 ? 'Fire data' : unavailable[0] === 'active' ? 'Current fire data' : 'Recent burn data'} could not be loaded just now, so this page cannot say whether there is
+          fire nearby. Check the closures link below.
+        </p>
+      )}
+    </>
+  )
+}
+
 export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
   const member = await requireMember()
   const { id } = await params
@@ -30,12 +63,7 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
   if (!site) notFound()
 
   const trip = await getActiveTrip()
-  const [votes, comments, visits, hazards] = await Promise.all([
-    trip ? getVotes(trip.id) : [],
-    listComments({ siteId: site.id }),
-    visitsToSite(site.id),
-    site.latitude != null && site.longitude != null ? nearbyFireHazards(site.latitude, site.longitude) : [],
-  ])
+  const [votes, comments, visits] = await Promise.all([trip ? getVotes(trip.id) : [], listComments({ siteId: site.id }), visitsToSite(site.id)])
   const siteVotes = votes.filter((v) => v.siteId === site.id)
   const myVoteCount = votes.filter((v) => v.memberId === member.id).length
   const opens = trip?.startDate ? permitOpensAt(site, trip.startDate) : null
@@ -85,21 +113,10 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
-          {hazards.length > 0 && (
-            <Card className="border-ember bg-ember-soft">
-              <p className="flex items-center gap-2 font-semibold text-ember">
-                <Flame size={18} /> Fire within 3 miles
-              </p>
-              <ul className="mt-1 space-y-0.5 text-sm text-ink">
-                {hazards.map((h) => (
-                  <li key={`${h.name}-${h.year}`}>
-                    {h.kind === 'active' ? 'Burning now: ' : `Burned in ${h.year}: `}
-                    {h.name}
-                    {h.acres ? ` (${Math.round(h.acres).toLocaleString()} acres)` : ''}
-                  </li>
-                ))}
-              </ul>
-            </Card>
+          {site.latitude != null && site.longitude != null && (
+            <Suspense fallback={<p className="text-sm text-muted">Checking for fires nearby…</p>}>
+              <NearbyFires latitude={site.latitude} longitude={site.longitude} />
+            </Suspense>
           )}
 
           {site.description && <p className="text-[15px] leading-relaxed">{site.description}</p>}
@@ -124,9 +141,11 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
                   <dt className="inline font-semibold">Type: </dt>
                   <dd className="inline">
                     {site.permitType === 'rolling'
-                      ? `Rolling, opens ${site.permitAdvanceDays ?? '?'} days before the start date at ${site.permitOpenTime} PT`
+                      ? `Rolling, opens ${site.permitAdvanceMonths ? `${site.permitAdvanceMonths} months` : `${site.permitAdvanceDays ?? '?'} days`} before the start date at ${site.permitOpenTime} PT`
                       : site.permitType === 'lottery'
-                        ? `Lottery, opens ${site.permitLotteryOpen ?? '?'}`
+                        ? site.permitLotteryOpen
+                          ? `Lottery, opens ${site.permitLotteryOpen}`
+                          : `Weekly lottery, opens ${site.permitAdvanceDays ?? '?'} days before the Sunday of the trip's week at ${site.permitOpenTime} PT`
                         : `Opens on ${site.permitFixedOpenDate ?? '?'} each year`}
                   </dd>
                 </div>
@@ -179,7 +198,7 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
               {comments.map((c) => (
                 <li key={c.id} className="rounded-lg border border-line bg-card px-3 py-2">
                   <p className="text-xs text-muted">
-                    <span className="font-semibold text-ink">{c.name}</span> · {c.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                    <span className="font-semibold text-ink">{c.name}</span> · {c.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Los_Angeles' })}
                   </p>
                   <p className="mt-0.5 whitespace-pre-wrap text-[15px]">{c.body}</p>
                   {(c.memberId === member.id || member.role === 'admin') && (
@@ -190,7 +209,7 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
                 </li>
               ))}
             </ul>
-            <ActionForm action={postSiteComment.bind(null, site.id)} className="mt-3 space-y-2" successMessage={null}>
+            <ActionForm action={postSiteComment.bind(null, site.id)} className="mt-3 space-y-2" successMessage={null} resetOnSuccess>
               <textarea name="body" required maxLength={2000} rows={2} placeholder="Add a thought about this site" className={`${inputClass} h-auto py-2`} />
               <Button type="submit" size="sm">
                 Post

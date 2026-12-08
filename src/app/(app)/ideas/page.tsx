@@ -17,7 +17,7 @@ export default async function IdeasPage() {
     <div className="max-w-2xl">
       <PageHeader title="Hike ideas" subtitle="Know a great trip? Suggest it. An admin checks it against our criteria and adds it to the sites list." />
       <Card>
-        <ActionForm action={suggestHike} className="space-y-3" successMessage="Thanks! The admins will take a look.">
+        <ActionForm action={suggestHike} className="space-y-3" successMessage="Thanks! The admins will take a look." resetOnSuccess>
           <Field label="Hike or destination">
             <input name="name" required maxLength={200} placeholder="e.g. Garnet Lake via Agnew Meadows" className={inputClass} />
           </Field>

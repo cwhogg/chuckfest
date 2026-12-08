@@ -43,10 +43,10 @@ export function ActionButton({
         <span className="inline-flex items-center gap-2">
           <span className="text-sm text-ink">{confirm}</span>
           <Button size="sm" variant="danger" onClick={run} disabled={isPending}>
-            Yes
+            Confirm
           </Button>
           <Button size="sm" variant="secondary" onClick={() => setAskConfirm(false)}>
-            No
+            Cancel
           </Button>
         </span>
       ) : (

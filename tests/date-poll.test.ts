@@ -19,7 +19,7 @@ vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
 import { freshDb, seedMember } from './db'
 import type { Db } from '@/db'
 import { weekday } from '@/lib/dates'
-import { createTrip, getActiveTrip, getDatePoll, setStage } from '@/server/trips'
+import { createTrip, getActiveTrip, getDatePoll } from '@/server/trips'
 import { getTodos } from '@/server/dashboard'
 import { importBlackouts, makeDateOptions } from '@/app/(app)/admin/actions'
 import { lockDateOption, respondToDate, unlockTripDates } from '@/app/(app)/dates/actions'
@@ -57,7 +57,11 @@ beforeEach(async () => {
 describe('setting up the poll', () => {
   it('the default form makes 13 Wednesday-to-Sunday windows for summer 2027', async () => {
     const res = await makeDateOptions(form(DEFAULTS))
-    expect(res).toEqual({ ok: true, data: '13 date options created. Existing answers were cleared.' })
+    expect(res).toEqual({
+      ok: true,
+      data: '13 date options created. The poll is open: the stage moved to "Pick dates". Invite everyone from the Trip tab.',
+    })
+    expect((await getActiveTrip())?.stage).toBe('dates')
     const { options } = await getDatePoll(tripId, admin.id)
     expect(options).toHaveLength(13)
     expect(options[0]).toMatchObject({ startDate: '2027-06-02', endDate: '2027-06-06' })
@@ -153,12 +157,10 @@ describe('answering', () => {
     expect(await respondToDate(o1.id, 'perhaps')).toEqual({ ok: false, error: 'Unknown answer' })
   })
 
-  it('shows a to-do on the home page only once the stage is "Pick dates"', async () => {
-    const trip = (await getActiveTrip())!
-    expect(await getTodos(trip, ann.id)).toEqual([]) // options exist, but the stage is still "kickoff"
-
-    await setStage(admin.id, tripId, 'dates')
+  it('shows a to-do on the home page as soon as the windows are generated, and counts down', async () => {
+    // Generating the windows moved the stage from Kickoff to "Pick dates", which is what turns the to-do on.
     const open = (await getActiveTrip())!
+    expect(open.stage).toBe('dates')
     expect((await getTodos(open, ann.id)).map((t) => t.label)).toEqual(['Mark which dates work for you'])
 
     as(ann)
@@ -181,14 +183,15 @@ describe('locking', () => {
 
     as(admin)
     expect(await lockDateOption(o2.id)).toMatchObject({ ok: true })
-    expect(await getActiveTrip()).toMatchObject({ startDate: o2.startDate, endDate: o2.endDate })
+    // Locking finishes "Pick dates": the stage moves on, which also stops the poll reminders.
+    expect(await getActiveTrip()).toMatchObject({ startDate: o2.startDate, endDate: o2.endDate, stage: 'site' })
 
     as(ann)
     expect(await respondToDate(o2.id, 'yes')).toEqual({ ok: false, error: 'Dates are already locked' })
 
     as(admin)
     expect(await unlockTripDates()).toMatchObject({ ok: true })
-    expect(await getActiveTrip()).toMatchObject({ startDate: null, endDate: null })
+    expect(await getActiveTrip()).toMatchObject({ startDate: null, endDate: null, stage: 'dates' })
     as(ann)
     expect(await respondToDate(o2.id, 'yes')).toMatchObject({ ok: true })
   })

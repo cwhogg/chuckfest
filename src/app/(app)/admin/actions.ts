@@ -15,14 +15,17 @@ import {
   generateDateOptions,
   getActiveTrip,
   removeBlackout,
+  reopenTrip,
   setStage,
   updateLogistics,
   updateTripSettings,
 } from '@/server/trips'
 import { parseBlackouts } from '@/lib/blackouts'
-import { sendPollInvites, deliver, appUrl } from '@/server/jobs'
+import { sendPollInvites, deliver, describeDelivery, linkFor, summarize } from '@/server/jobs'
 import { decisionLocked, type PollKind } from '@/emails/messages'
-import { listMembers, personalLinkFor } from '@/server/members'
+import { listMembers } from '@/server/members'
+import { refreshPermitWindows } from '@/server/permits'
+import type { SendResult } from '@/server/notify'
 import { seedDefaultGear, removeGearItem } from '@/server/logistics'
 import { getSite } from '@/server/sites'
 import { rangeLabel } from '@/lib/dates'
@@ -59,6 +62,15 @@ export async function changeStage(stage: TripStage) {
   })
 }
 
+export async function reopenArchivedTrip() {
+  return attempt(async () => {
+    const admin = await adminOrThrow()
+    const t = await trip()
+    await reopenTrip(admin.id, t.id)
+    all()
+  })
+}
+
 export async function saveTripSettings(formData: FormData) {
   return attempt(async () => {
     const admin = await adminOrThrow()
@@ -87,8 +99,17 @@ export async function makeDateOptions(formData: FormData) {
     const [{ n: existing }] = await db.select({ n: sql<number>`count(*)::int` }).from(dateOptions).where(eq(dateOptions.tripYearId, t.id))
     if (existing > 0 && formData.get('confirmReplace') !== 'on') throw new Error('Tick the box to confirm replacing the current options and answers.')
     const n = await generateDateOptions(admin.id, t.id, { from, to, startWeekday, nights })
+    // Generating the windows is what opens the poll, so the stage moves with it.
+    const opened = n > 0 && t.stage === 'kickoff'
+    if (opened) await setStage(admin.id, t.id, 'dates')
     all()
-    return `${n} date options created. Existing answers were cleared.`
+    return [
+      `${n} date options created.`,
+      existing > 0 ? 'Existing answers were cleared.' : '',
+      opened ? 'The poll is open: the stage moved to "Pick dates". Invite everyone from the Trip tab.' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
   })
 }
 
@@ -124,6 +145,7 @@ export async function saveSiteChoice(formData: FormData) {
     const siteId = txt(formData, 'siteId')
     const backups = formData.getAll('backupId').map(String).filter(Boolean)
     await chooseSite(admin.id, t.id, siteId, [...new Set(backups)])
+    await refreshPermitWindows(admin.id, t.id)
     all()
   })
 }
@@ -131,8 +153,9 @@ export async function saveSiteChoice(formData: FormData) {
 export async function invite(kind: PollKind, onlyMissing: boolean) {
   return attempt(async () => {
     await adminOrThrow()
-    const n = await sendPollInvites(kind, { onlyMissing })
-    return `Sent to ${n} ${n === 1 ? 'member' : 'members'}.`
+    const summary = await sendPollInvites(kind, { onlyMissing })
+    if (!summary.people) return 'Nobody to send to: everyone has answered.'
+    return describeDelivery(summary)
   })
 }
 
@@ -152,11 +175,11 @@ export async function announce(kind: 'dates' | 'site' | 'permit') {
     }
     const people = await listMembers()
     const stamp = new Date().toISOString().slice(0, 16)
+    const results: SendResult[][] = []
     for (const m of people) {
-      const link = appUrl(`${await personalLinkFor(m.id)}&next=/`)
-      await deliver(m, decisionLocked(kind, t.year, detail, link), `announce_${kind}`, `announce:${kind}:${t.id}:${m.id}:${stamp}`)
+      results.push(await deliver(m, decisionLocked(kind, t.year, detail, linkFor(m, '/')), `announce_${kind}`, `announce:${kind}:${t.id}:${m.id}:${stamp}`))
     }
-    return `Announced to ${people.length} members.`
+    return describeDelivery(summarize(results))
   })
 }
 

@@ -61,9 +61,11 @@ describe('poll nudges', () => {
     await updateTripSettings(admin.id, trip.id, { datePollDeadline: '2027-03-10' })
     await generateDateOptions(admin.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
     const poll = await getDatePoll(trip.id, done.id)
-    await setDateResponse(done.id, poll.options[0].id, 'yes')
+    for (const option of poll.options) await setDateResponse(done.id, option.id, 'yes') // answered every window
+    const partial = await seedMember(db, { email: 'partial@x.com' })
+    await setDateResponse(partial.id, poll.options[0].id, 'yes') // answered only one: still reminded
 
     await runScheduledJobs(new Date('2027-03-07T17:05:00Z')) // 09:05 PST on Mar 7
-    expect(sent.map((s) => s.to).sort()).toEqual(['a@x.com', 'late@x.com'])
+    expect(sent.map((s) => s.to).sort()).toEqual(['a@x.com', 'late@x.com', 'partial@x.com'])
   })
 })

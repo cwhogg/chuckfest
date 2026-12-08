@@ -56,7 +56,8 @@ export function SiteForm({ action, defaults = {}, submitLabel }: { action: (f: F
             <option value="lottery">Lottery</option>
           </select>
         </Field>
-        <Text name="permitAdvanceDays" label="Days ahead (rolling)" type="number" d={d} />
+        <Text name="permitAdvanceMonths" label="Months ahead (rolling)" type="number" d={d} placeholder="e.g. 6" />
+        <Text name="permitAdvanceDays" label="or days ahead" type="number" d={d} />
         <Text name="permitOpenTime" label="Opens at (PT)" d={d} placeholder="07:00" />
         <Text name="permitFixedOpenDate" label="Fixed open date" d={d} placeholder="MM-DD" />
         <Text name="permitLotteryOpen" label="Lottery opens" d={d} placeholder="MM-DD" />

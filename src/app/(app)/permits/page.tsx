@@ -117,7 +117,7 @@ export default async function PermitsPage() {
                     {attempt.confirmationNumber && <p className="mt-1 text-sm">Confirmation: {attempt.confirmationNumber}</p>}
                     {canLog && attempt.outcome === 'pending' && (
                       <div className="mt-2 flex flex-wrap items-end gap-2">
-                        <ActionForm action={logPermitWin.bind(null, attempt.id)} className="flex items-end gap-2" successMessage={null}>
+                        <ActionForm action={logPermitWin.bind(null, attempt.id)} className="flex items-end gap-2" successMessage={null} resetOnSuccess>
                           <input name="confirmation" placeholder="Confirmation #" className={`${inputClass} h-9 w-40`} />
                           <Button type="submit" size="sm" className="whitespace-nowrap">
                             Got it
@@ -144,7 +144,7 @@ export default async function PermitsPage() {
             </ol>
 
             {isAdmin && (
-              <ActionForm action={assignSlot.bind(null, window.id)} className="mt-3 flex flex-wrap items-end gap-2" successMessage={null}>
+              <ActionForm action={assignSlot.bind(null, window.id)} className="mt-3 flex flex-wrap items-end gap-2" successMessage={null} resetOnSuccess>
                 <select name="memberId" className={`${inputClass} h-9 w-auto`} defaultValue="">
                   <option value="">Choose who tries</option>
                   {candidates.map((c) => (

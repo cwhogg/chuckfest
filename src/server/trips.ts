@@ -160,12 +160,18 @@ export async function lockDates(actorId: string, tripId: string, dateOptionId: s
     range = { startDate: o.startDate, endDate: o.endDate }
   }
   if (!range) throw new Error('No dates given')
-  await db.update(tripYears).set({ startDate: range.startDate, endDate: range.endDate }).where(eq(tripYears.id, tripId))
+  const trip = await getTrip(tripId)
+  // Locking dates finishes the "Pick dates" stage, so reminders for the poll stop.
+  const stage = trip?.stage === 'dates' ? 'site' : (trip?.stage ?? 'kickoff')
+  await db.update(tripYears).set({ startDate: range.startDate, endDate: range.endDate, stage }).where(eq(tripYears.id, tripId))
   await audit(actorId, 'dates.lock', { tripId, ...range })
 }
 
 export async function unlockDates(actorId: string, tripId: string) {
-  await db.update(tripYears).set({ startDate: null, endDate: null }).where(eq(tripYears.id, tripId))
+  const trip = await getTrip(tripId)
+  // Reopening the poll before a site is chosen goes back to "Pick dates".
+  const stage = trip?.stage === 'site' && !trip.siteId ? 'dates' : (trip?.stage ?? 'kickoff')
+  await db.update(tripYears).set({ startDate: null, endDate: null, stage }).where(eq(tripYears.id, tripId))
   await audit(actorId, 'dates.unlock', { tripId })
 }
 
@@ -199,7 +205,10 @@ export async function getVotes(tripId: string) {
 }
 
 export async function chooseSite(actorId: string, tripId: string, siteId: string | null, backupIds: string[] = []) {
-  await db.update(tripYears).set({ siteId }).where(eq(tripYears.id, tripId))
+  const trip = await getTrip(tripId)
+  // Choosing the site finishes "Pick site"; clearing it during "Get permits" goes back.
+  const stage = siteId && trip?.stage === 'site' ? 'permits' : !siteId && trip?.stage === 'permits' ? 'site' : (trip?.stage ?? 'kickoff')
+  await db.update(tripYears).set({ siteId, stage }).where(eq(tripYears.id, tripId))
   await db.delete(tripBackupSites).where(eq(tripBackupSites.tripYearId, tripId))
   const backups = backupIds.filter((id) => id && id !== siteId)
   if (backups.length) {
@@ -240,6 +249,17 @@ export async function getAttendance(tripId: string) {
 // ---------------------------------------------------------------------------
 // Archive: a finished trip becomes a history entry
 // ---------------------------------------------------------------------------
+
+/** Undo an archive: the trip goes back to its last working stage. Its History entry stays and is updated when archived again. */
+export async function reopenTrip(actorId: string, tripId: string) {
+  const trip = await getTrip(tripId)
+  if (!trip) throw new Error('Unknown trip')
+  if (trip.stage !== 'archive') throw new Error('That trip is not archived')
+  const [newer] = await db.select({ id: tripYears.id }).from(tripYears).where(sql`${tripYears.year} > ${trip.year}`).limit(1)
+  if (newer) throw new Error('A later trip has already been started')
+  await db.update(tripYears).set({ stage: 'trip' }).where(eq(tripYears.id, tripId))
+  await audit(actorId, 'trip.reopen', { tripId })
+}
 
 export async function archiveTrip(actorId: string, tripId: string) {
   const trip = await getTrip(tripId)

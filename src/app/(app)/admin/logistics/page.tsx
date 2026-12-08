@@ -1,3 +1,4 @@
+import { requireAdmin } from '@/server/session'
 import { getActiveTrip } from '@/server/trips'
 import { listGear } from '@/server/logistics'
 import { Button, Card, Empty, Field, inputClass } from '@/components/ui'
@@ -17,6 +18,7 @@ const FIELDS = [
 ] as const
 
 export default async function AdminLogisticsPage() {
+  await requireAdmin()
   const trip = await getActiveTrip()
   if (!trip) return <Empty>Start a trip first.</Empty>
   const gear = await listGear(trip.id)

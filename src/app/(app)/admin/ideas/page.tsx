@@ -1,3 +1,4 @@
+import { requireAdmin } from '@/server/session'
 import { listIdeas, type Site } from '@/server/sites'
 import { Badge, Card, Empty } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
@@ -7,6 +8,7 @@ import { approveHikeIdea, declineHikeIdea } from '../sites/actions'
 export const metadata = { title: 'Admin · Ideas' }
 
 export default async function AdminIdeasPage() {
+  await requireAdmin()
   const ideas = await listIdeas()
   const open = ideas.filter((i) => i.idea.status === 'new')
   const reviewed = ideas.filter((i) => i.idea.status !== 'new')

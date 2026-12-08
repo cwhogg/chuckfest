@@ -1,7 +1,7 @@
 import 'server-only'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, like, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { attendance, dateOptions, dateResponses, lotteryEntries, members, permitAttempts, siteVotes, sites } from '@/db/schema'
+import { attendance, dateOptions, dateResponses, lotteryEntries, members, notifications, permitAttempts, siteVotes, sites } from '@/db/schema'
 import { addDays, alarmLabel, pacificInstant, permitAlarms } from '@/lib/permits'
 import {
   emergencyTripPlan,
@@ -13,8 +13,8 @@ import {
   type Message,
   type PollKind,
 } from '@/emails/messages'
-import { sendEmail, sendSms } from './notify'
-import { personalLinkFor } from './members'
+import { MAX_ATTEMPTS, sendEmail, sendSms, type SendResult } from './notify'
+import { emailLinkPath } from './links'
 import { alarmRecipients, upcomingWindows } from './permits'
 import { getActiveTrip } from './trips'
 import { siteOrigin } from '@/lib/site-url'
@@ -25,14 +25,14 @@ export function appUrl(path = '/') {
   return new URL(path, siteOrigin()).toString()
 }
 
-/** A one-tap link that signs the member in and lands on `next`. */
-async function linkFor(member: Member, next: string) {
-  return appUrl(`${await personalLinkFor(member.id)}&next=${encodeURIComponent(next)}`)
+/** A one-tap link for an email: signs the member in and lands on `next`. Expires after a week. */
+export function linkFor(member: Pick<Member, 'id'>, next: string) {
+  return appUrl(emailLinkPath(member.id, next))
 }
 
 /** Deliver a message to a member on every channel they've opted into. */
-export async function deliver(member: Member, msg: Message, kind: string, dedupeKey: string) {
-  const results = []
+export async function deliver(member: Member, msg: Message, kind: string, dedupeKey: string): Promise<SendResult[]> {
+  const results: SendResult[] = []
   if (member.notifyEmail) {
     results.push(await sendEmail({ kind, dedupeKey, memberId: member.id, to: member.email, subject: msg.subject, html: msg.html, text: msg.text }))
   }
@@ -42,9 +42,30 @@ export async function deliver(member: Member, msg: Message, kind: string, dedupe
   return results
 }
 
+export type DeliverySummary = { people: number; reached: number; failed: number; notSent: number }
+
+/** One entry per person: reached on any channel, failed on every channel tried, or nothing sent. */
+export function summarize(perPerson: SendResult[][]): DeliverySummary {
+  const summary: DeliverySummary = { people: perPerson.length, reached: 0, failed: 0, notSent: 0 }
+  for (const results of perPerson) {
+    if (results.some((r) => r.status === 'sent')) summary.reached++
+    else if (results.some((r) => r.status === 'failed')) summary.failed++
+    else summary.notSent++
+  }
+  return summary
+}
+
+/** "Sent to 11 of 12 members. 1 failed: see Admin → Messages." */
+export function describeDelivery(s: DeliverySummary): string {
+  const parts = [`Sent to ${s.reached} of ${s.people} ${s.people === 1 ? 'member' : 'members'}.`]
+  if (s.failed) parts.push(`${s.failed} failed: see Admin → Messages for the reason.`)
+  if (s.notSent) parts.push(`${s.notSent} not sent (notifications off, sending switched off, or already sent this minute).`)
+  return parts.join(' ')
+}
+
 const activeMembers = () => db.select().from(members).where(eq(members.isActive, true))
 
-/** Members who haven't answered a poll yet. */
+/** Members who still owe an answer: for dates, anyone who has not answered every window. */
 async function nonResponders(kind: PollKind, tripId: string): Promise<Member[]> {
   const everyone = await activeMembers()
   let answered: string[] = []
@@ -52,10 +73,11 @@ async function nonResponders(kind: PollKind, tripId: string): Promise<Member[]> 
     const opts = await db.select({ id: dateOptions.id }).from(dateOptions).where(eq(dateOptions.tripYearId, tripId))
     if (opts.length) {
       const rows = await db
-        .selectDistinct({ m: dateResponses.memberId })
+        .select({ m: dateResponses.memberId, n: sql<number>`count(*)::int` })
         .from(dateResponses)
         .where(inArray(dateResponses.dateOptionId, opts.map((o) => o.id)))
-      answered = rows.map((r) => r.m)
+        .groupBy(dateResponses.memberId)
+      answered = rows.filter((r) => r.n >= opts.length).map((r) => r.m)
     }
   } else if (kind === 'sites') {
     answered = (await db.selectDistinct({ m: siteVotes.memberId }).from(siteVotes).where(eq(siteVotes.tripYearId, tripId))).map((r) => r.m)
@@ -68,37 +90,62 @@ async function nonResponders(kind: PollKind, tripId: string): Promise<Member[]> 
 const POLL_PATH: Record<PollKind, string> = { dates: '/dates', sites: '/sites', attendance: '/trip' }
 
 /** Admin action: invite everyone (or only non-responders) to a poll. */
-export async function sendPollInvites(kind: PollKind, opts: { onlyMissing?: boolean } = {}) {
+export async function sendPollInvites(kind: PollKind, opts: { onlyMissing?: boolean } = {}): Promise<DeliverySummary> {
   const trip = await getActiveTrip()
   if (!trip) throw new Error('No active trip')
   const deadline = { dates: trip.datePollDeadline, sites: trip.sitePollDeadline, attendance: trip.attendanceDeadline }[kind]
   const targets = opts.onlyMissing ? await nonResponders(kind, trip.id) : await activeMembers()
   const stamp = new Date().toISOString().slice(0, 16) // allow a re-send later, block double clicks
-  let sent = 0
+  const results: SendResult[][] = []
   for (const m of targets) {
-    const msg = pollInvite(kind, trip.year, deadline, await linkFor(m, POLL_PATH[kind]))
-    await deliver(m, msg, `invite_${kind}`, `invite:${kind}:${trip.id}:${m.id}:${stamp}`)
-    sent++
+    const msg = pollInvite(kind, trip.year, deadline, linkFor(m, POLL_PATH[kind]))
+    results.push(await deliver(m, msg, `invite_${kind}`, `invite:${kind}:${trip.id}:${m.id}:${stamp}`))
   }
-  return sent
+  return summarize(results)
 }
 
-/** True when `now` is within the 6 hours after `at` (the job runs every 5 minutes). */
-const due = (at: Date, now: Date) => now >= at && now.getTime() - at.getTime() < 6 * 3_600_000
+const HOUR = 3_600_000
+/** True when `now` is within `hours` after `at`. Used for reminders that are not worth sending very late. */
+const due = (at: Date, now: Date, hours = 12) => now >= at && now.getTime() - at.getTime() < hours * HOUR
+
+/**
+ * Email log rows under a key prefix that need no more work: delivered, in flight, or out
+ * of attempts. Lets a run skip people it has already handled with one query.
+ */
+async function settledKeys(prefix: string): Promise<Set<string>> {
+  const rows = await db
+    .select({ key: notifications.dedupeKey, status: notifications.status, attempts: notifications.attempts })
+    .from(notifications)
+    .where(and(like(notifications.dedupeKey, `${prefix}%`), eq(notifications.channel, 'email')))
+  return new Set(rows.filter((r) => r.status !== 'failed' || r.attempts >= MAX_ATTEMPTS).map((r) => r.key))
+}
 
 export async function runScheduledJobs(now = new Date()) {
   const log: string[] = []
+  /** One part failing must not stop the others: a bad permit window should not cancel emergency trip plans. */
+  const section = async (name: string, fn: () => Promise<void>) => {
+    try {
+      await fn()
+    } catch (err) {
+      console.error(`Scheduled job section "${name}" failed`, err)
+      log.push(`${name} FAILED: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
 
-  // 1. Permit alarms: 3 days, 1 day and 15 minutes before each window opens.
-  for (const { window, site } of await upcomingWindows(now)) {
-    const recipients = await alarmRecipients(window.id)
-    const slots = await db
-      .select({ memberId: permitAttempts.memberId, priority: permitAttempts.priority })
-      .from(permitAttempts)
-      .where(eq(permitAttempts.windowId, window.id))
-    for (const alarm of permitAlarms(window.opensAt, new Date(0))) {
-      if (!(now >= alarm.at && now < window.opensAt)) continue
-      if (alarm.minutesBefore > 15 && !due(alarm.at, now)) continue
+  // 1. Permit alarms: 3 days, 1 day and 15 minutes before each window opens. If a run was
+  //    missed, the alarm still goes out late; when several are overdue only the latest is sent.
+  await section('permit alarms', async () => {
+    for (const { window, site } of await upcomingWindows(now)) {
+      const overdue = permitAlarms(window.opensAt, new Date(0)).filter((a) => now >= a.at)
+      const alarm = overdue.at(-1)
+      if (!alarm) continue
+      const settled = await settledKeys(`permit:${window.id}:${alarm.minutesBefore}:`)
+      const recipients = (await alarmRecipients(window.id)).filter((m) => !settled.has(`permit:${window.id}:${alarm.minutesBefore}:${m.id}`))
+      if (!recipients.length) continue
+      const slots = await db
+        .select({ memberId: permitAttempts.memberId, priority: permitAttempts.priority })
+        .from(permitAttempts)
+        .where(eq(permitAttempts.windowId, window.id))
       for (const m of recipients) {
         const slot = slots.find((s) => s.memberId === m.id)
         const msg = permitAlarm({
@@ -108,73 +155,91 @@ export async function runScheduledJobs(now = new Date()) {
           entryPoint: site.permitEntryPoint,
           permitUrl: site.permitUrl,
           slot: slot ? `attempt #${slot.priority}` : null,
-          planUrl: await linkFor(m, '/permits'),
+          planUrl: linkFor(m, '/permits'),
         })
         await deliver(m, msg, 'permit_alarm', `permit:${window.id}:${alarm.minutesBefore}:${m.id}`)
       }
       log.push(`permit alarm ${site.name} -${alarm.minutesBefore}m → ${recipients.length}`)
     }
-  }
+  })
 
   const trip = await getActiveTrip()
   if (!trip) return log
 
-  // 2. Poll nudges at 9:00 Pacific, 3 days and 1 day before each deadline.
-  const polls: [PollKind, string | null, boolean][] = [
-    ['dates', trip.datePollDeadline, trip.stage === 'dates'],
-    ['sites', trip.sitePollDeadline, trip.stage === 'site'],
-    ['attendance', trip.attendanceDeadline, ['permits', 'group'].includes(trip.stage)],
-  ]
-  for (const [kind, deadline, open] of polls) {
-    if (!deadline || !open) continue
-    for (const daysBefore of [3, 1]) {
-      if (!due(pacificInstant(addDays(deadline, -daysBefore), '09:00'), now)) continue
-      const missing = await nonResponders(kind, trip.id)
-      for (const m of missing) {
-        const msg = pollNudge(kind, trip.year, deadline, await linkFor(m, POLL_PATH[kind]))
-        await deliver(m, msg, `nudge_${kind}`, `nudge:${kind}:${trip.id}:${daysBefore}:${m.id}`)
+  // 2. Poll nudges at 9:00 Pacific, 3 days and 1 day before each deadline, while the question is still open.
+  await section('poll reminders', async () => {
+    const polls: [PollKind, string | null, boolean][] = [
+      ['dates', trip.datePollDeadline, trip.stage === 'dates' && !trip.startDate],
+      ['sites', trip.sitePollDeadline, trip.stage === 'site' && !trip.siteId],
+      ['attendance', trip.attendanceDeadline, ['permits', 'group'].includes(trip.stage)],
+    ]
+    for (const [kind, deadline, open] of polls) {
+      if (!deadline || !open) continue
+      for (const daysBefore of [3, 1]) {
+        if (!due(pacificInstant(addDays(deadline, -daysBefore), '09:00'), now)) continue
+        const prefix = `nudge:${kind}:${trip.id}:${daysBefore}:`
+        const settled = await settledKeys(prefix)
+        const missing = (await nonResponders(kind, trip.id)).filter((m) => !settled.has(`${prefix}${m.id}`))
+        if (!missing.length) continue
+        for (const m of missing) {
+          const msg = pollNudge(kind, trip.year, deadline, linkFor(m, POLL_PATH[kind]))
+          await deliver(m, msg, `nudge_${kind}`, `${prefix}${m.id}`)
+        }
+        log.push(`nudge ${kind} -${daysBefore}d → ${missing.length}`)
       }
-      log.push(`nudge ${kind} -${daysBefore}d → ${missing.length}`)
     }
-  }
+  })
 
   // 3. Lottery reminders to admins, 3 days and 1 day before a lottery closes.
-  const admins = (await activeMembers()).filter((m) => m.role === 'admin')
-  const lotteries = await db.select().from(lotteryEntries).where(eq(lotteryEntries.tripYearId, trip.id))
-  for (const l of lotteries) {
-    if (!l.closesOn || l.result === 'won' || l.result === 'lost') continue
-    for (const daysBefore of [3, 1]) {
-      if (!due(pacificInstant(addDays(l.closesOn, -daysBefore), '09:00'), now)) continue
-      for (const m of admins) {
-        const msg = lotteryReminder(l.lotteryName, l.closesOn, await linkFor(m, '/permits'))
-        await deliver(m, msg, 'lottery_reminder', `lottery:${l.id}:${daysBefore}:${m.id}`)
+  await section('lottery reminders', async () => {
+    const admins = (await activeMembers()).filter((m) => m.role === 'admin')
+    const lotteries = await db.select().from(lotteryEntries).where(eq(lotteryEntries.tripYearId, trip.id))
+    for (const l of lotteries) {
+      if (!l.closesOn || l.result === 'won' || l.result === 'lost') continue
+      for (const daysBefore of [3, 1]) {
+        if (!due(pacificInstant(addDays(l.closesOn, -daysBefore), '09:00'), now)) continue
+        const settled = await settledKeys(`lottery:${l.id}:${daysBefore}:`)
+        const todo = admins.filter((m) => !settled.has(`lottery:${l.id}:${daysBefore}:${m.id}`))
+        if (!todo.length) continue
+        for (const m of todo) {
+          const msg = lotteryReminder(l.lotteryName, l.closesOn, linkFor(m, '/permits'))
+          await deliver(m, msg, 'lottery_reminder', `lottery:${l.id}:${daysBefore}:${m.id}`)
+        }
+        log.push(`lottery ${l.lotteryName} -${daysBefore}d`)
       }
-      log.push(`lottery ${l.lotteryName} -${daysBefore}d`)
     }
-  }
+  })
 
   // 4. Pre-trip briefing (7 days out) and emergency trip plans (day before).
-  if (trip.startDate && trip.endDate && trip.siteId) {
+  await section('trip briefing and emergency plans', async () => {
+    if (!trip.startDate || !trip.endDate || !trip.siteId) return
     const [site] = await db.select().from(sites).where(eq(sites.id, trip.siteId))
+    if (!site) return
     const going = await db
       .select({ m: members })
       .from(attendance)
       .innerJoin(members, eq(members.id, attendance.memberId))
-      .where(and(eq(attendance.tripYearId, trip.id), eq(attendance.status, 'in')))
+      .where(and(eq(attendance.tripYearId, trip.id), eq(attendance.status, 'in'), eq(members.isActive, true)))
     const dates = { startDate: trip.startDate, endDate: trip.endDate }
 
-    if (due(pacificInstant(addDays(trip.startDate, -7), '09:00'), now)) {
-      for (const { m } of going) {
-        const msg = preTripBriefing(trip.year, site.name, dates, await linkFor(m, '/trip'))
+    if (due(pacificInstant(addDays(trip.startDate, -7), '09:00'), now, 24)) {
+      const settled = await settledKeys(`pretrip:${trip.id}:`)
+      const todo = going.filter(({ m }) => !settled.has(`pretrip:${trip.id}:${m.id}`))
+      for (const { m } of todo) {
+        const msg = preTripBriefing(trip.year, site.name, dates, linkFor(m, '/trip'))
         await deliver(m, msg, 'pre_trip', `pretrip:${trip.id}:${m.id}`)
       }
-      log.push(`pre-trip briefing → ${going.length}`)
+      if (todo.length) log.push(`pre-trip briefing → ${todo.length}`)
     }
 
-    if (due(pacificInstant(addDays(trip.startDate, -1), '12:00'), now)) {
+    // Safety message: goes out from noon the day before, and late if need be, until the end of the first day.
+    const plansFrom = pacificInstant(addDays(trip.startDate, -1), '12:00')
+    const plansUntil = pacificInstant(addDays(trip.startDate, 1), '00:00')
+    if (now >= plansFrom && now < plansUntil) {
+      const settled = await settledKeys(`tripplan:${trip.id}:`)
+      const todo = going.filter(({ m }) => m.emergencyContactEmail && !settled.has(`tripplan:${trip.id}:${m.id}`))
       const names = going.map((g) => g.m.name)
-      for (const { m } of going) {
-        if (!m.emergencyContactEmail) continue
+      for (const { m } of todo) {
         const plan = emergencyTripPlan({
           memberName: m.name,
           contactName: m.emergencyContactName,
@@ -184,11 +249,11 @@ export async function runScheduledJobs(now = new Date()) {
           trailhead: trip.logistics.trailhead ?? site.permitEntryPoint,
           groupNames: names,
         })
-        await sendEmail({ kind: 'trip_plan', dedupeKey: `tripplan:${trip.id}:${m.id}`, memberId: m.id, to: m.emergencyContactEmail, ...plan })
+        await sendEmail({ kind: 'trip_plan', dedupeKey: `tripplan:${trip.id}:${m.id}`, memberId: m.id, to: m.emergencyContactEmail!, ...plan })
       }
-      log.push('emergency trip plans sent')
+      if (todo.length) log.push(`emergency trip plans → ${todo.length}`)
     }
-  }
+  })
 
   return log
 }
