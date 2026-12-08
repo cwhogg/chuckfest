@@ -3,7 +3,7 @@ import { requireMember } from '@/server/session'
 import { getActiveTrip, getDatePoll, listBlackouts } from '@/server/trips'
 import { Badge, Card, Empty, PageHeader } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
-import { rangeLabel, shortDate } from '@/lib/dates'
+import { overlaps, rangeLabel, shortDate } from '@/lib/dates'
 import { DateChoice } from './date-row'
 import { lockDateOption, unlockTripDates } from './actions'
 
@@ -19,7 +19,11 @@ export default async function DatesPage() {
   const isAdmin = member.role === 'admin'
   const top = poll.ranked.filter((r) => r.yes + r.maybe > 0).slice(0, 3)
   const answered = poll.options.filter((o) => o.mine).length
-  const yearBlackouts = blackouts.filter((b) => b.startDate.startsWith(String(trip.year)) || b.endDate.startsWith(String(trip.year)))
+  const thisYear = blackouts.filter((b) => b.startDate.startsWith(String(trip.year)) || b.endDate.startsWith(String(trip.year)))
+  const yearBlackouts = thisYear.filter((b) => b.blocking)
+  // Dates worth knowing about that did not rule a window out; shown on each window they touch.
+  const notes = thisYear.filter((b) => !b.blocking)
+  const notesOn = (o: { startDate: string; endDate: string }) => notes.filter((b) => overlaps(o, b))
 
   return (
     <div>
@@ -70,6 +74,14 @@ export default async function DatesPage() {
                         <span className="font-semibold text-pine">{o.yes} yes</span> · {o.maybe} maybe · {o.no} no
                       </p>
                     </div>
+                    {notesOn(o).length > 0 && (
+                      <p className="mb-2 rounded-md bg-gold-soft px-2.5 py-1.5 text-sm text-bark">
+                        Heads up, not a blocker:{' '}
+                        {notesOn(o)
+                          .map((b) => `${rangeLabel(b)}${b.note ? ` (${b.note})` : ''}`)
+                          .join('; ')}
+                      </p>
+                    )}
                     <DateChoice optionId={o.id} mine={o.mine} disabled={!!locked} />
                     {(o.yesNames.length > 0 || o.maybeNames.length > 0) && (
                       <p className="mt-2 text-xs text-muted">

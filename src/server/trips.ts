@@ -79,11 +79,11 @@ export async function listBlackouts() {
   return db.select().from(blackoutDates).orderBy(asc(blackoutDates.startDate))
 }
 
-export async function addBlackouts(actorId: string, ranges: { startDate: string; endDate: string; note?: string | null }[]) {
+export async function addBlackouts(actorId: string, ranges: { startDate: string; endDate: string; note?: string | null; blocking?: boolean }[]) {
   const clean = ranges
     .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.startDate) && /^\d{4}-\d{2}-\d{2}$/.test(r.endDate))
     .map((r) => (r.startDate <= r.endDate ? r : { ...r, startDate: r.endDate, endDate: r.startDate }))
-  if (clean.length) await db.insert(blackoutDates).values(clean.map((r) => ({ ...r, note: r.note ?? null })))
+  if (clean.length) await db.insert(blackoutDates).values(clean.map((r) => ({ ...r, note: r.note ?? null, blocking: r.blocking ?? true })))
   await audit(actorId, 'blackouts.add', { count: clean.length })
   return clean.length
 }
@@ -102,7 +102,8 @@ export async function generateDateOptions(
   tripId: string,
   opts: { from: string; to: string; startWeekday: number; nights: number },
 ) {
-  const blackouts = await listBlackouts()
+  // Dates marked "not a blocker" are shown to voters but do not rule a window out.
+  const blackouts = (await listBlackouts()).filter((b) => b.blocking)
   const windows = generateWindows(opts, blackouts)
   await db.delete(dateOptions).where(eq(dateOptions.tripYearId, tripId))
   if (windows.length) await db.insert(dateOptions).values(windows.map((w) => ({ ...w, tripYearId: tripId })))

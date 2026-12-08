@@ -19,7 +19,7 @@ vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
 import { freshDb, seedMember } from './db'
 import type { Db } from '@/db'
 import { weekday } from '@/lib/dates'
-import { createTrip, getActiveTrip, getDatePoll } from '@/server/trips'
+import { createTrip, getActiveTrip, getDatePoll, listBlackouts } from '@/server/trips'
 import { getTodos } from '@/server/dashboard'
 import { addBlackout, importBlackouts, makeDateOptions } from '@/app/(app)/admin/actions'
 import { lockDateOption, respondToDate, unlockTripDates } from '@/app/(app)/dates/actions'
@@ -91,7 +91,7 @@ describe('setting up the poll', () => {
       data: 'Added Jul 4, 2027 (1 day). 1 of the 12 current date options touches these dates. Regenerate the options to drop it.',
     })
     expect(await addBlackout(form({ startDate: '2027-09-20', endDate: '2027-09-21' }))).toMatchObject({ ok: true, data: expect.stringContaining('None of the current date options') })
-    expect(await addBlackout(form({ startDate: '2027-07-04', endDate: '2027-07-04' }))).toEqual({ ok: false, error: 'Jul 4 is already blacked out.' })
+    expect(await addBlackout(form({ startDate: '2027-07-04', endDate: '2027-07-04' }))).toEqual({ ok: false, error: 'Jul 4 is already on the list.' })
     expect(await addBlackout(form({ startDate: '', endDate: '' }))).toEqual({ ok: false, error: 'Pick a start date on the calendar.' })
     expect(await addBlackout(form({ startDate: '2026-07-10', endDate: '' }))).toEqual({
       ok: true,
@@ -100,6 +100,21 @@ describe('setting up the poll', () => {
     as(ann)
     expect(await addBlackout(form({ startDate: '2027-08-01', endDate: '2027-08-02' }))).toEqual({ ok: false, error: 'Admins only' })
     as(admin)
+  })
+
+  it('a date marked "not a blocker" is recorded but does not rule out a window', async () => {
+    expect(await addBlackout(form({ startDate: '2027-08-05', endDate: '', note: 'Alex: Birthday', blocking: 'no' }))).toEqual({
+      ok: true,
+      data: 'Noted Aug 5, 2027 (1 day) as not a blocker. No date options are ruled out; voters see the note on any window that touches it.',
+    })
+    await addBlackout(form({ startDate: '2027-07-30', endDate: '', note: 'Jason: Birthday - kid' }))
+    await makeDateOptions(form(DEFAULTS))
+    const starts = (await getDatePoll(tripId, admin.id)).options.map((o) => o.startDate)
+    expect(starts).toHaveLength(12)
+    expect(starts).not.toContain('2027-07-28') // ruled out by July 30
+    expect(starts).toContain('2027-08-04') // Aug 4 – 8 includes the noted Aug 5 and stays in
+    const stored = await listBlackouts()
+    expect(stored.map((b) => [b.startDate, b.blocking])).toEqual([['2027-07-30', true], ['2027-08-05', false]])
   })
 
   it('only an admin can generate options, and bad input is refused', async () => {
