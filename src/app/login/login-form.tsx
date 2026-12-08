@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { authClient } from '@/lib/auth-client'
+import { requestSignInLink } from '@/lib/sign-in-request'
 
 export function LoginForm({ next }: { next: string }) {
   const [email, setEmail] = useState('')
@@ -10,13 +11,14 @@ export function LoginForm({ next }: { next: string }) {
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setState('sending')
-    const { error } = await authClient.signIn.magicLink({
-      email: email.trim().toLowerCase(),
-      callbackURL: next,
-      errorCallbackURL: '/login?error=expired',
-    })
-    // Don't reveal whether an email is on the roster.
-    setState(error && error.status !== 400 && error.status !== 404 ? 'error' : 'sent')
+    const outcome = await requestSignInLink(() =>
+      authClient.signIn.magicLink({
+        email: email.trim().toLowerCase(),
+        callbackURL: next,
+        errorCallbackURL: '/login?error=expired',
+      }),
+    )
+    setState(outcome)
   }
 
   if (state === 'sent') {
@@ -55,7 +57,15 @@ export function LoginForm({ next }: { next: string }) {
       >
         {state === 'sending' ? 'Sending…' : 'Email me a sign-in link'}
       </button>
-      {state === 'error' && <p className="text-[15px] text-ember-soft">Something went wrong. Try again in a minute.</p>}
+      {state === 'error' && (
+        <p role="alert" className="rounded-lg bg-card px-4 py-3 text-base text-ink">
+          The link was not sent.{' '}
+          <button type="button" onClick={() => window.location.reload()} className="font-semibold text-lake underline underline-offset-4">
+            Reload this page
+          </button>{' '}
+          and try again.
+        </p>
+      )}
     </form>
   )
 }
