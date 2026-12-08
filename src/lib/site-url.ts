@@ -14,13 +14,21 @@ export function siteOrigin() {
   return host ? `https://${host}` : 'http://localhost:3000'
 }
 
-/** Every origin a request may legitimately come from on this deployment. */
+/**
+ * Every origin a request may legitimately come from on this deployment. The site can be
+ * reached at more than one address (the custom domain and the vercel.app one); list the
+ * extra ones in EXTRA_TRUSTED_ORIGINS, comma-separated, so sign-in works on each of them.
+ */
 export function trustedOrigins() {
   const production = process.env.VERCEL_PROJECT_PRODUCTION_URL
   // A custom domain is served both with and without "www"; sign-in must work on either.
   const twin = production ? (production.startsWith('www.') ? production.slice(4) : `www.${production}`) : undefined
   const hosts = [process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, production, twin]
-  return [...new Set([siteOrigin(), ...hosts.filter(Boolean).map((h) => `https://${h}`)])]
+  const extra = (process.env.EXTRA_TRUSTED_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter((o) => /^https:\/\/[a-z0-9.-]+$/i.test(o))
+  return [...new Set([siteOrigin(), ...hosts.filter(Boolean).map((h) => `https://${h}`), ...extra])]
 }
 
 /**
