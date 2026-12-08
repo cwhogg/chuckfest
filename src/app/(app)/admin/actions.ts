@@ -14,13 +14,15 @@ import {
   createTrip,
   generateDateOptions,
   getActiveTrip,
+  getDatePoll,
+  listBlackouts,
   removeBlackout,
   reopenTrip,
   setStage,
   updateLogistics,
   updateTripSettings,
 } from '@/server/trips'
-import { parseBlackouts } from '@/lib/blackouts'
+import { checkBlackout, daysInRange, parseBlackouts } from '@/lib/blackouts'
 import { sendPollInvites, deliver, describeDelivery, linkFor, summarize } from '@/server/jobs'
 import { decisionLocked, type PollKind } from '@/emails/messages'
 import { listMembers } from '@/server/members'
@@ -28,7 +30,7 @@ import { refreshPermitWindows } from '@/server/permits'
 import type { SendResult } from '@/server/notify'
 import { seedDefaultGear, removeGearItem } from '@/server/logistics'
 import { getSite } from '@/server/sites'
-import { rangeLabel } from '@/lib/dates'
+import { overlaps, rangeLabel } from '@/lib/dates'
 
 const all = () => revalidatePath('/', 'layout')
 
@@ -127,6 +129,32 @@ export async function importBlackouts(formData: FormData) {
     const n = await addBlackouts(admin.id, ranges)
     all()
     return `Added ${n} blackout ${n === 1 ? 'range' : 'ranges'}. Regenerate date options to apply them.`
+  })
+}
+
+/** Add one blackout picked on the calendar: a start date, an optional stop date and a reason. */
+export async function addBlackout(formData: FormData) {
+  return attempt(async () => {
+    const admin = await adminOrThrow()
+    const range = checkBlackout({ startDate: String(formData.get('startDate') ?? ''), endDate: txt(formData, 'endDate'), note: txt(formData, 'note') })
+    const existing = await listBlackouts()
+    if (existing.some((b) => b.startDate === range.startDate && b.endDate === range.endDate)) {
+      throw new Error(`${rangeLabel(range)} is already blacked out.`)
+    }
+    await addBlackouts(admin.id, [range])
+    all()
+    const days = daysInRange(range.startDate, range.endDate)
+    const added = `Added ${rangeLabel(range)}, ${range.startDate.slice(0, 4)} (${days} ${days === 1 ? 'day' : 'days'}).`
+    const t = await getActiveTrip()
+    // A blackout in another year is usually a slip of the year, and does nothing for this trip.
+    const years = [Number(range.startDate.slice(0, 4)), Number(range.endDate.slice(0, 4))]
+    if (t && !years.includes(t.year)) return `${added} Check the year: these dates are not in ${t.year}, so they will not affect Chuckfest ${t.year}.`
+    const options = t ? (await getDatePoll(t.id, admin.id)).options : []
+    if (!options.length) return `${added} Windows that touch it will be left out when you generate date options.`
+    const hit = options.filter((o) => overlaps(o, range)).length
+    return hit
+      ? `${added} ${hit} of the ${options.length} current date options ${hit === 1 ? 'touches' : 'touch'} these dates. Regenerate the options to drop ${hit === 1 ? 'it' : 'them'}.`
+      : `${added} None of the current date options touch these dates.`
   })
 }
 

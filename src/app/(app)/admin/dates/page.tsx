@@ -4,7 +4,8 @@ import { Button, Card, Empty, Field, inputClass } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { rangeLabel } from '@/lib/dates'
-import { deleteBlackout, importBlackouts, makeDateOptions } from '../actions'
+import { addBlackout, deleteBlackout, importBlackouts, makeDateOptions } from '../actions'
+import { BlackoutPicker } from './blackout-picker'
 
 export const metadata = { title: 'Admin · Dates' }
 
@@ -22,23 +23,13 @@ export default async function AdminDatesPage() {
       <Card>
         <h2 className="text-lg font-semibold">1. Blackout dates</h2>
         <p className="text-sm text-muted">Dates the group can&apos;t do. Any window that touches one is left out of the poll.</p>
-        <ActionForm action={importBlackouts} className="mt-3 space-y-3" resetOnSuccess>
-          <Field label="Paste dates" hint="One per line: 2027-07-04, or 7/10/2027 - 7/12/2027, Ian's wedding">
-            <textarea name="text" rows={5} className={`${inputClass} h-auto py-2 font-mono text-sm`} />
-          </Field>
-          <Field label="Or upload a file" hint="CSV or text, same format.">
-            <input type="file" name="file" accept=".csv,.txt,text/csv,text/plain" className="block text-sm" />
-          </Field>
-          <Button type="submit" size="sm">
-            Add blackout dates
-          </Button>
-        </ActionForm>
+        <BlackoutPicker action={addBlackout} blackouts={blackouts.map((b) => ({ startDate: b.startDate, endDate: b.endDate, note: b.note }))} firstMonth={`${trip.year}-06`} />
         {blackouts.length > 0 && (
           <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
             {blackouts.map((b) => (
               <li key={b.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm">
                 <span>
-                  {b.startDate.slice(0, 4)} · {rangeLabel(b)}
+                  {rangeLabel(b)}, {b.startDate.slice(0, 4)}
                   {b.note && <span className="text-muted"> · {b.note}</span>}
                 </span>
                 <ActionButton action={deleteBlackout.bind(null, b.id)} variant="quiet" size="sm">
@@ -48,6 +39,20 @@ export default async function AdminDatesPage() {
             ))}
           </ul>
         )}
+        <details className="mt-4 text-sm">
+          <summary className="cursor-pointer font-semibold text-lake">Add several at once from a list</summary>
+          <ActionForm action={importBlackouts} className="mt-3 space-y-3" resetOnSuccess>
+            <Field label="Paste dates" hint="One per line: 2027-07-04, or 7/10/2027 - 7/12/2027, Ian's wedding">
+              <textarea name="text" rows={4} className={`${inputClass} h-auto py-2 font-mono text-sm`} />
+            </Field>
+            <Field label="Or upload a file" hint="CSV or text, same format.">
+              <input type="file" name="file" accept=".csv,.txt,text/csv,text/plain" className="block text-sm" />
+            </Field>
+            <Button type="submit" size="sm" variant="secondary">
+              Add from list
+            </Button>
+          </ActionForm>
+        </details>
       </Card>
 
       <Card>
