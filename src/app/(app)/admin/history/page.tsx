@@ -54,6 +54,27 @@ export default async function AdminHistoryPage() {
             <input name="campElevationFt" type="number" defaultValue={f('campElevationFt')} className={inputClass} />
           </Field>
         </div>
+        <div className="grid gap-3 sm:grid-cols-4">
+          <div className="sm:col-span-3">
+            <Field label="First-night campground" hint="Where the group camped before the hike in.">
+              <input name="campground" defaultValue={f('campground')} className={inputClass} />
+            </Field>
+          </div>
+          <Field label="Difficulty" hint="Shenandoah rating.">
+            <input name="difficultyRating" type="number" defaultValue={f('difficultyRating')} className={inputClass} />
+          </Field>
+          <div className="sm:col-span-2">
+            <Field label="Day hike">
+              <input name="dayHikeName" defaultValue={f('dayHikeName')} className={inputClass} />
+            </Field>
+          </div>
+          <Field label="Day hike miles">
+            <input name="dayHikeMiles" type="number" step="any" defaultValue={f('dayHikeMiles')} className={inputClass} />
+          </Field>
+          <Field label="Day hike gain (ft)">
+            <input name="dayHikeGainFt" type="number" defaultValue={f('dayHikeGainFt')} className={inputClass} />
+          </Field>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Photo album link">
             <input name="albumUrl" defaultValue={f('albumUrl')} className={inputClass} />

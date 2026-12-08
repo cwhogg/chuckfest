@@ -438,6 +438,13 @@ export const pastTrips = pgTable('past_trips', {
   hikeMiles: doublePrecision('hike_miles'),
   elevationGainFt: integer('elevation_gain_ft'),
   campElevationFt: integer('camp_elevation_ft'),
+  /** Where the group camped the night before the hike in. */
+  campground: text('campground'),
+  /** How hard the hike in was, on the Shenandoah scale the group keeps in its trip spreadsheet. */
+  difficultyRating: integer('difficulty_rating'),
+  dayHikeName: text('day_hike_name'),
+  dayHikeMiles: doublePrecision('day_hike_miles'),
+  dayHikeGainFt: integer('day_hike_gain_ft'),
   albumUrl: text('album_url'),
   coverPhotoUrl: text('cover_photo_url'),
   /** Who to credit for the cover photo, when it is not the crew's own (e.g. "Name, CC BY-SA 4.0"). */

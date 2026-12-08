@@ -51,10 +51,35 @@ export default async function HistoryPage() {
                       trip.hikeMiles != null && `${trip.hikeMiles} mi in`,
                       trip.elevationGainFt != null && `${trip.elevationGainFt.toLocaleString()} ft gain`,
                       trip.campElevationFt != null && `camp at ${trip.campElevationFt.toLocaleString()} ft`,
+                      trip.difficultyRating != null && `difficulty ${trip.difficultyRating}`,
                     ]
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
+                  {(trip.campground || trip.dayHikeName) && (
+                    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
+                      {trip.campground && (
+                        <>
+                          <dt className="text-muted">First night</dt>
+                          <dd>{trip.campground}</dd>
+                        </>
+                      )}
+                      {trip.dayHikeName && (
+                        <>
+                          <dt className="text-muted">Day hike</dt>
+                          <dd>
+                            {[
+                              trip.dayHikeName,
+                              trip.dayHikeMiles != null && `${trip.dayHikeMiles} mi`,
+                              trip.dayHikeGainFt != null && `${trip.dayHikeGainFt.toLocaleString()} ft gain`,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                  )}
                   {trip.notes && <p className="mt-2 text-[15px]">{trip.notes}</p>}
                   {attendees.length > 0 && <p className="mt-2 text-sm">{attendees.map((a) => a.name.split(' ')[0]).join(', ')}</p>}
                   {trip.albumUrl && (
@@ -108,7 +133,9 @@ export default async function HistoryPage() {
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-xs text-muted">Trail miles count the hike in and out. Gain counts the hike in.</p>
+          <p className="mt-2 text-xs text-muted">
+            Trail miles count the hike in and out. Gain counts the hike in. Day hikes are not included. Difficulty is the Shenandoah rating for the hike in.
+          </p>
         </section>
       )}
     </div>

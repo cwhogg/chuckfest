@@ -26,6 +26,7 @@ export async function savePast(id: string | null, formData: FormData) {
       if (v && !/^https?:\/\//.test(v)) throw new Error(`${k} must be a web link`)
       return v
     }
+    const whole = (k: string) => (num(formData, k) == null ? null : Math.round(num(formData, k)!))
     // A cover photo is a web link, or a photo stored in this app (/media/...).
     const photoLink = (k: string) => {
       const v = txt(formData, k)
@@ -43,6 +44,11 @@ export async function savePast(id: string | null, formData: FormData) {
         hikeMiles: num(formData, 'hikeMiles'),
         elevationGainFt: num(formData, 'elevationGainFt') == null ? null : Math.round(num(formData, 'elevationGainFt')!),
         campElevationFt: num(formData, 'campElevationFt') == null ? null : Math.round(num(formData, 'campElevationFt')!),
+        campground: txt(formData, 'campground'),
+        difficultyRating: whole('difficultyRating'),
+        dayHikeName: txt(formData, 'dayHikeName'),
+        dayHikeMiles: num(formData, 'dayHikeMiles'),
+        dayHikeGainFt: whole('dayHikeGainFt'),
         albumUrl: link('albumUrl'),
         coverPhotoUrl: photoLink('coverPhotoUrl'),
         coverPhotoCredit: txt(formData, 'coverPhotoCredit'),
