@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { ATTENDANCE, type Attendance } from '@/db/schema'
 import { memberOrThrow } from '@/server/session'
 import { attempt } from '@/server/result'
-import { getActiveTrip, setAttendance } from '@/server/trips'
+import { audit, getActiveTrip, setAttendance } from '@/server/trips'
 import { addComment } from '@/server/sites'
 import { addGearItem, cancelRide, offerRide, setGearClaim, setRiding } from '@/server/logistics'
 
@@ -25,6 +25,7 @@ export async function setMyAttendance(status: Attendance) {
     if (!ATTENDANCE.includes(status)) throw new Error('Unknown answer')
     const { member, trip } = await ctx()
     await setAttendance(member.id, trip.id, status)
+    await audit(member.id, 'trip.attendance', { status })
     done()
   })
 }

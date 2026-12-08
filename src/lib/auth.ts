@@ -8,11 +8,12 @@ import { setSessionCookie } from 'better-auth/cookies'
 import * as z from 'zod'
 import { and, eq, gt, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { members, sessions, accounts, verifications, notifications } from '@/db/schema'
+import { auditLog, members, sessions, accounts, verifications, notifications } from '@/db/schema'
 import { sendEmail } from '@/server/notify'
 import { verifyEmailLink } from '@/server/links'
 import { magicLinkEmail } from '@/emails/magic-link'
 import { safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
+import { deviceLabel } from '@/lib/device'
 
 const NINETY_DAYS = 60 * 60 * 24 * 90
 
@@ -73,6 +74,22 @@ export const auth = betterAuth({
     schema: { user: members, session: sessions, account: accounts, verification: verifications },
   }),
   session: { expiresIn: NINETY_DAYS, updateAge: 60 * 60 * 24 },
+  databaseHooks: {
+    session: {
+      create: {
+        // Every sign-in, however it happened, goes in the activity log admins can read.
+        after: async (session, context) => {
+          try {
+            const path = (context as { path?: string } | null)?.path ?? ''
+            const method = path.includes('personal-link') ? 'a personal link' : path.includes('email-link') ? 'a link in an email' : path.includes('magic-link') ? 'a sign-in email' : ''
+            await db.insert(auditLog).values({ memberId: session.userId, action: 'auth.sign_in', details: { method, device: deviceLabel(session.userAgent) } })
+          } catch {
+            // Never let logging stop someone signing in.
+          }
+        },
+      },
+    },
+  },
   user: {
     additionalFields: {
       role: { type: 'string', input: false, defaultValue: 'member' },

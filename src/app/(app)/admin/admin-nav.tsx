@@ -15,6 +15,7 @@ const LINKS = [
   ['/admin/ideas', 'Ideas'],
   ['/admin/history', 'History'],
   ['/admin/messages', 'Messages'],
+  ['/admin/activity', 'Activity'],
 ] as const
 
 export function AdminNav() {
