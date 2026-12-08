@@ -1,14 +1,18 @@
 /**
- * One-time import from the old Supabase project into Neon. Safe to re-run:
- * rows are matched on legacy_id (or email for members) and updated in place.
+ * One-time import from the old Supabase project into Neon. It has already been run.
  *
- *   npx tsx scripts/import-legacy.ts
+ * Running it again OVERWRITES names, emails, roles and every site field with the old
+ * values, so it refuses to run once members have real email addresses. Pass --force only
+ * if you mean to reset that data.
+ *
+ *   npx tsx scripts/import-legacy.ts [--force]
  *
  * Sources:
  * - Old Supabase REST API (sites, past trips, attendees, member names)
  * - data/sites_ranked.csv: newer research (verified distances, scores) wins over the old DB
  * - data/private/members.csv (gitignored, optional): name,email,phone,role,legacy_name
- *   Real contact details live only here, never in the public repo.
+ *   Real contact details, and who is an admin (role = admin), live only here, never in
+ *   the public repo.
  */
 import './env'
 import fs from 'node:fs'
@@ -19,13 +23,6 @@ import { eq, sql } from 'drizzle-orm'
 import * as schema from '../src/db/schema'
 
 const { members, sites, pastTrips, pastTripAttendees } = schema
-
-// Seed admins (from the scoping doc). Keyed by the first name used in the old DB.
-const ADMINS: Record<string, { name: string; email: string }> = {
-  Chris: { name: 'Chris Hogg', email: 'cwhogg@gmail.com' },
-  Jason: { name: 'Jason Roberts', email: 'vanillafro@gmail.com' },
-  Alex: { name: 'Alex Fisch', email: 'alex.fisch@gmail.com' },
-}
 
 type Row = Record<string, string | number | boolean | null | string[]>
 
@@ -51,6 +48,11 @@ async function main() {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL })
   const db = drizzle({ client: pool, schema })
 
+  const [{ real }] = (await db.execute(sql`select count(*)::int as real from members where email not like '%.example'`)).rows as { real: number }[]
+  if (real > 0 && !process.argv.includes('--force')) {
+    throw new Error(`${real} members already have real email addresses. Re-running this import would overwrite them with old data. Pass --force only if that is what you want.`)
+  }
+
   // --- Members --------------------------------------------------------------
   const roster = readCsv('data/private/members.csv')
   const oldMembers = await fetchOld('members')
@@ -59,13 +61,12 @@ async function main() {
   for (const old of oldMembers) {
     const firstName = String(old.name)
     const fromRoster = roster.find((r) => (r.legacy_name || r.name) === firstName)
-    const admin = ADMINS[firstName]
-    const email = (fromRoster?.email || admin?.email || String(old.email)).toLowerCase()
+    const email = (fromRoster?.email || String(old.email)).toLowerCase()
     const values = {
-      name: fromRoster?.name || admin?.name || firstName,
+      name: fromRoster?.name || firstName,
       email,
       phone: str(fromRoster?.phone),
-      role: (admin || fromRoster?.role === 'admin' ? 'admin' : 'member') as 'admin' | 'member',
+      role: (fromRoster?.role === 'admin' ? 'admin' : 'member') as 'admin' | 'member',
       isActive: old.is_active !== false,
       legacyId: String(old.id),
     }

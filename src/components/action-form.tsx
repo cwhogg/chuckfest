@@ -1,32 +1,56 @@
 'use client'
 
-import { useActionState, type ReactNode } from 'react'
+import { useState, useTransition, type FormEvent, type ReactNode } from 'react'
 import type { ActionResult } from '@/server/result'
 
-/** A form bound to a server action that returns an ActionResult; shows errors and a saved note. */
+/**
+ * A form bound to a server action that returns an ActionResult; shows errors and a saved note.
+ * Whatever was typed stays in the fields when the action fails. Pass `resetOnSuccess` for
+ * "add another" forms (comments, new items) that should clear once the action succeeds.
+ */
 export function ActionForm({
   action,
   children,
   className,
   successMessage = 'Saved',
+  resetOnSuccess = false,
 }: {
   action: (formData: FormData) => Promise<ActionResult<unknown>>
   children: ReactNode
   className?: string
   successMessage?: string | null
+  resetOnSuccess?: boolean
 }) {
-  const [state, formAction, isPending] = useActionState(
-    async (_prev: ActionResult<unknown> | null, formData: FormData) => action(formData),
-    null,
-  )
+  const [state, setState] = useState<ActionResult<unknown> | null>(null)
+  const [isPending, start] = useTransition()
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    // Include the button that was pressed, so a form can have more than one (e.g. Preview and Apply).
+    const submitter = (e.nativeEvent as SubmitEvent).submitter
+    const data = new FormData(form, submitter instanceof HTMLButtonElement && submitter.name ? submitter : undefined)
+    start(async () => {
+      const result = await action(data)
+      setState(result)
+      if (result.ok && resetOnSuccess) form.reset()
+    })
+  }
+
   return (
-    <form action={formAction} className={className} aria-busy={isPending}>
+    <form onSubmit={submit} className={className} aria-busy={isPending}>
       <fieldset disabled={isPending} className="contents">
         {children}
       </fieldset>
-      {state && !state.ok && <p className="mt-2 text-sm text-ember">{state.error}</p>}
+      {state && !state.ok && (
+        <p role="alert" className="mt-2 text-sm text-ember">
+          {state.error}
+        </p>
+      )}
       {state?.ok && (typeof state.data === 'string' || successMessage) && (
-        <p className="mt-2 text-sm text-pine">{typeof state.data === 'string' ? state.data : successMessage}</p>
+        <p role="status" className="mt-2 whitespace-pre-line text-sm text-pine">
+          {typeof state.data === 'string' ? state.data : successMessage}
+        </p>
       )}
     </form>
   )

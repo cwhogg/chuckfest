@@ -6,11 +6,13 @@ import { nextCookies } from 'better-auth/next-js'
 import { createAuthEndpoint, APIError } from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
 import * as z from 'zod'
+import { and, eq, gt, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { members, sessions, accounts, verifications } from '@/db/schema'
+import { members, sessions, accounts, verifications, notifications } from '@/db/schema'
 import { sendEmail } from '@/server/notify'
+import { verifyEmailLink } from '@/server/links'
 import { magicLinkEmail } from '@/emails/magic-link'
-import { siteOrigin, trustedOrigins } from '@/lib/site-url'
+import { safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
 
 const NINETY_DAYS = 60 * 60 * 24 * 90
 
@@ -25,23 +27,42 @@ const personalLink = () => ({
       '/personal-link',
       { method: 'GET', query: z.object({ token: z.string().min(20), next: z.string().optional() }) },
       async (ctx) => {
-        const next = ctx.query.next?.startsWith('/') ? ctx.query.next : '/'
         const user = await ctx.context.adapter.findOne<{ id: string; isActive: boolean }>({
           model: 'user',
           where: [{ field: 'personalLinkToken', value: ctx.query.token }],
         })
         if (!user || !user.isActive) throw ctx.redirect('/login?error=link')
-        const session = await ctx.context.internalAdapter.createSession(user.id)
-        if (!session) throw new APIError('INTERNAL_SERVER_ERROR')
-        const fullUser = await ctx.context.internalAdapter.findUserById(user.id)
-        if (!fullUser) throw ctx.redirect('/login?error=link')
-        await setSessionCookie(ctx, { session, user: fullUser })
-        throw ctx.redirect(next)
+        return signInAndRedirect(ctx, user.id, ctx.query.next)
+      },
+    ),
+    // Links in emails: signed and good for a week (see src/server/links.ts).
+    emailLinkSignIn: createAuthEndpoint(
+      '/email-link',
+      { method: 'GET', query: z.object({ m: z.string().min(1), e: z.string(), s: z.string().min(20), next: z.string().optional() }) },
+      async (ctx) => {
+        if (!verifyEmailLink(ctx.query.m, Number(ctx.query.e), ctx.query.s)) throw ctx.redirect('/login?error=expired')
+        const user = await ctx.context.adapter.findOne<{ id: string; isActive: boolean }>({ model: 'user', where: [{ field: 'id', value: ctx.query.m }] })
+        if (!user || !user.isActive) throw ctx.redirect('/login?error=expired')
+        return signInAndRedirect(ctx, user.id, ctx.query.next)
       },
     ),
   },
-  rateLimit: [{ pathMatcher: (p: string) => p.startsWith('/personal-link'), window: 60, max: 10 }],
+  rateLimit: [{ pathMatcher: (p: string) => p.startsWith('/personal-link') || p.startsWith('/email-link'), window: 60, max: 10 }],
 })
+
+type LinkContext = Parameters<typeof setSessionCookie>[0]
+
+async function signInAndRedirect(ctx: LinkContext, userId: string, next: string | undefined): Promise<never> {
+  const session = await ctx.context.internalAdapter.createSession(userId)
+  if (!session) throw new APIError('INTERNAL_SERVER_ERROR')
+  const fullUser = await ctx.context.internalAdapter.findUserById(userId)
+  if (!fullUser) throw ctx.redirect('/login?error=link')
+  await setSessionCookie(ctx, { session, user: fullUser })
+  throw ctx.redirect(safeNextPath(next))
+}
+
+/** At most this many sign-in emails per member in any 15 minutes. */
+const MAGIC_LINKS_PER_WINDOW = 5
 
 export const auth = betterAuth({
   appName: 'Chuckfest',
@@ -65,13 +86,19 @@ export const auth = betterAuth({
       disableSignUp: true,
       expiresIn: 60 * 30,
       sendMagicLink: async ({ email, url }) => {
+        // Only people on the roster get an email; anyone else gets the same "check your email" and nothing is sent.
+        const [member] = await db
+          .select({ id: members.id, isActive: members.isActive })
+          .from(members)
+          .where(eq(members.email, email.trim().toLowerCase()))
+        if (!member?.isActive) return
+        const [{ n }] = await db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(notifications)
+          .where(and(eq(notifications.kind, 'magic_link'), eq(notifications.memberId, member.id), gt(notifications.createdAt, new Date(Date.now() - 15 * 60_000))))
+        if (n >= MAGIC_LINKS_PER_WINDOW) return
         const message = magicLinkEmail(url)
-        await sendEmail({
-          kind: 'magic_link',
-          dedupeKey: `magic_link:${email}:${url}`,
-          to: email,
-          ...message,
-        })
+        await sendEmail({ kind: 'magic_link', dedupeKey: `magic_link:${email}:${url}`, memberId: member.id, to: email, ...message })
       },
     }),
     personalLink(),

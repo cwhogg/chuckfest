@@ -8,6 +8,7 @@ const LINKS = [
   ['/admin', 'Trip'],
   ['/admin/dates', 'Dates'],
   ['/admin/site', 'Site'],
+  ['/permits', 'Permits'],
   ['/admin/logistics', 'Logistics'],
   ['/admin/members', 'Members'],
   ['/admin/sites', 'Sites'],

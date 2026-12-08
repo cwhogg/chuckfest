@@ -4,6 +4,7 @@ import { getMember } from '@/server/session'
 import { listPastTrips } from '@/server/history'
 import { getActiveTrip } from '@/server/trips'
 import { countWord } from '@/lib/words'
+import { safeNextPath } from '@/lib/site-url'
 import { cn } from '@/components/ui'
 import { LoginForm } from './login-form'
 
@@ -106,7 +107,7 @@ const areaOf = (location: string | null) => location?.split(' - ')[0] ?? null
 
 export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
   const params = await searchParams
-  const next = typeof params.next === 'string' && params.next.startsWith('/') ? params.next : '/'
+  const next = safeNextPath(typeof params.next === 'string' ? params.next : null)
   if (await getMember()) redirect(next)
   const error = typeof params.error === 'string' ? params.error : undefined
   const [pastTrips, activeTrip] = await Promise.all([listPastTrips(), getActiveTrip()])

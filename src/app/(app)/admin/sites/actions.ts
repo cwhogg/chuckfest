@@ -4,6 +4,9 @@ import { revalidatePath } from 'next/cache'
 import { adminOrThrow } from '@/server/session'
 import { attempt } from '@/server/result'
 import { approveIdea, createSite, declineIdea, updateSite, type SiteInput } from '@/server/sites'
+import { getActiveTrip, getBackups } from '@/server/trips'
+import { refreshPermitWindows } from '@/server/permits'
+import { isClockTime } from '@/lib/permits'
 
 const txt = (f: FormData, k: string) => String(f.get(k) ?? '').trim() || null
 const num = (f: FormData, k: string) => {
@@ -45,6 +48,10 @@ function siteFromForm(f: FormData): SiteInput {
     .filter(([a, b]) => a || b)
     .map(([label, link]) => ({ label: link ? label : 'Source', url: url(link ?? label)! }))
   const permitType = txt(f, 'permitType') as SiteInput['permitType']
+  const permitOpenTime = txt(f, 'permitOpenTime') ?? '07:00'
+  if (!isClockTime(permitOpenTime)) throw new Error('"Opens at" must be a 24-hour time such as 07:00')
+  const months = int(f, 'permitAdvanceMonths')
+  if (months != null && (months < 1 || months > 24)) throw new Error('"Months ahead" must be between 1 and 24')
   return {
     name,
     region: txt(f, 'region'),
@@ -61,7 +68,8 @@ function siteFromForm(f: FormData): SiteInput {
     trailInfoUrl: url(txt(f, 'trailInfoUrl')),
     permitType: permitType && ['rolling', 'fixed_date', 'lottery'].includes(permitType) ? permitType : null,
     permitAdvanceDays: int(f, 'permitAdvanceDays'),
-    permitOpenTime: txt(f, 'permitOpenTime') ?? '07:00',
+    permitAdvanceMonths: months,
+    permitOpenTime,
     permitFixedOpenDate: monthDay(f, 'permitFixedOpenDate'),
     permitLotteryOpen: monthDay(f, 'permitLotteryOpen'),
     permitLotteryClose: monthDay(f, 'permitLotteryClose'),
@@ -96,6 +104,12 @@ export async function saveSite(id: string | null, formData: FormData) {
     if (id) {
       await updateSite(admin.id, id, input)
       revalidatePath(`/sites/${id}`)
+      // If this site is in the current plan, its permit alarm moves with the rule.
+      const trip = await getActiveTrip()
+      if (trip && (trip.siteId === id || (await getBackups(trip.id)).some((b) => b.site.id === id))) {
+        await refreshPermitWindows(admin.id, trip.id)
+        revalidatePath('/permits')
+      }
     } else await createSite(admin.id, input)
     done()
     return id ? 'Saved' : `Added ${input.name}`

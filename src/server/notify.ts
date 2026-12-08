@@ -1,19 +1,24 @@
 import 'server-only'
 import { Resend } from 'resend'
-import { eq } from 'drizzle-orm'
+import { and, eq, lt, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { notifications } from '@/db/schema'
 
 /**
  * The one place messages leave the app. Every send is logged in `notifications`,
- * and a (dedupeKey, channel) pair is sent at most once, so a retried job never
- * double-sends.
+ * and a (dedupeKey, channel) pair is delivered at most once, so a repeated job never
+ * double-sends. A send that failed is tried again by the next run, up to MAX_ATTEMPTS.
  *
  * Env controls:
+ * - RESEND_FROM_EMAIL     the sender, on a domain verified in Resend
+ * - RESEND_REPLY_TO       optional address replies go to
  * - EMAILS_DISABLED=true  kill switch: log as skipped, send nothing (email and SMS)
  * - EMAIL_TEST_MODE=true  send every email to EMAIL_TEST_RECIPIENT instead
  * - SMS_ENABLED=true      texts go out via Twilio; otherwise they are logged as skipped
  */
+
+export const MAX_ATTEMPTS = 3
+export const TEST_SENDER = 'Chuckfest <onboarding@resend.dev>'
 
 type Base = {
   kind: string
@@ -35,9 +40,12 @@ function resendClient() {
   return resend
 }
 
-/** Claim the (dedupeKey, channel) slot. Returns false if it was already used. */
+/**
+ * Claim the (dedupeKey, channel) slot. Returns the log row's id, or undefined when the
+ * message was already delivered, is being sent, or has used up its attempts.
+ */
 async function claim(msg: Base, channel: 'email' | 'sms', recipient: string, subject?: string) {
-  const rows = await db
+  const [fresh] = await db
     .insert(notifications)
     .values({
       kind: msg.kind,
@@ -46,11 +54,24 @@ async function claim(msg: Base, channel: 'email' | 'sms', recipient: string, sub
       recipient,
       channel,
       subject: subject ?? null,
-      status: 'sent',
+      status: 'sending',
     })
     .onConflictDoNothing()
     .returning({ id: notifications.id })
-  return rows[0]?.id
+  if (fresh) return fresh.id
+  const [retry] = await db
+    .update(notifications)
+    .set({ status: 'sending', error: null, recipient, attempts: sql`${notifications.attempts} + 1` })
+    .where(
+      and(
+        eq(notifications.dedupeKey, msg.dedupeKey),
+        eq(notifications.channel, channel),
+        eq(notifications.status, 'failed'),
+        lt(notifications.attempts, MAX_ATTEMPTS),
+      ),
+    )
+    .returning({ id: notifications.id })
+  return retry?.id
 }
 
 async function finish(id: string, status: 'sent' | 'skipped' | 'failed', error?: string) {
@@ -75,13 +96,15 @@ export async function sendEmail(msg: EmailMessage): Promise<SendResult> {
 
   try {
     const { error } = await resendClient().emails.send({
-      from: process.env.RESEND_FROM_EMAIL || 'Chuckfest <onboarding@resend.dev>',
+      from: process.env.RESEND_FROM_EMAIL || TEST_SENDER,
       to,
+      replyTo: process.env.RESEND_REPLY_TO || undefined,
       subject: testMode ? `[TEST → ${msg.to}] ${msg.subject}` : msg.subject,
       html: msg.html,
       text: msg.text,
     })
     if (error) throw new Error(error.message)
+    await finish(id, 'sent')
     return { status: 'sent' }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
@@ -117,6 +140,7 @@ export async function sendSms(msg: SmsMessage): Promise<SendResult> {
       body: new URLSearchParams({ To: msg.to, From: from, Body: msg.body }),
     })
     if (!res.ok) throw new Error(`Twilio ${res.status}: ${await res.text()}`)
+    await finish(id, 'sent')
     return { status: 'sent' }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)

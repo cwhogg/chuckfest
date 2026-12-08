@@ -7,6 +7,7 @@ import { dateOptions, DATE_RESPONSES, type DateResponse } from '@/db/schema'
 import { adminOrThrow, memberOrThrow } from '@/server/session'
 import { attempt } from '@/server/result'
 import { getActiveTrip, lockDates, setDateResponse, unlockDates } from '@/server/trips'
+import { refreshPermitWindows } from '@/server/permits'
 
 export async function respondToDate(dateOptionId: string, status: DateResponse) {
   return attempt(async () => {
@@ -31,6 +32,7 @@ export async function lockDateOption(dateOptionId: string) {
     const trip = await getActiveTrip()
     if (!trip) throw new Error('No active trip')
     await lockDates(admin.id, trip.id, dateOptionId)
+    await refreshPermitWindows(admin.id, trip.id)
     revalidatePath('/', 'layout')
   })
 }

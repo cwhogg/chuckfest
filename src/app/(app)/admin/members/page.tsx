@@ -1,3 +1,4 @@
+import { requireAdmin } from '@/server/session'
 import { listMembers } from '@/server/members'
 import { Badge, Button, Card, Field, inputClass } from '@/components/ui'
 import { ActionForm } from '@/components/action-form'
@@ -7,9 +8,11 @@ import { LinkTools } from './link-tools'
 export const metadata = { title: 'Admin · Members' }
 
 export default async function AdminMembersPage() {
+  await requireAdmin()
   const people = await listMembers({ includeInactive: true })
   const placeholder = people.filter((p) => p.email.endsWith('.example')).length
-  const noPhone = people.filter((p) => p.isActive && !p.phone).length
+  // Mobile numbers only matter once texting is switched on.
+  const noPhone = process.env.SMS_ENABLED === 'true' ? people.filter((p) => p.isActive && !p.phone).length : 0
 
   return (
     <div className="space-y-5">
@@ -17,8 +20,8 @@ export default async function AdminMembersPage() {
         <Card className="border-gold bg-gold-soft/50">
           <p className="font-semibold">Roster needs details</p>
           <p className="text-sm">
-            {placeholder > 0 && `${placeholder} members still have placeholder emails, so they can't sign in yet. `}
-            {noPhone > 0 && `${noPhone} have no mobile number.`} Paste the roster below to fill them in.
+            {placeholder > 0 && `${placeholder} ${placeholder === 1 ? 'member still has a placeholder email' : 'members still have placeholder emails'}, so reminders and sign-in emails cannot reach them. `}
+            {noPhone > 0 && `${noPhone} have no mobile number. `}Paste the roster below, or have them add it on their profile page after signing in with a personal link.
           </p>
         </Card>
       )}
@@ -26,8 +29,11 @@ export default async function AdminMembersPage() {
       <div className="grid gap-5 lg:grid-cols-2">
         <Card>
           <h2 className="text-lg font-semibold">Import roster</h2>
-          <p className="text-sm text-muted">One person per line: name, email, mobile. Existing members are matched by email or name and updated.</p>
-          <ActionForm action={importRoster} className="mt-3 space-y-2">
+          <p className="text-sm text-muted">
+            One person per line: full name, email, mobile. A line updates the member with that email or that exact full name; anything else is added as a new member.
+            Preview first to see what each line will do.
+          </p>
+          <ActionForm action={importRoster} className="mt-3 space-y-2" successMessage={null}>
             <textarea
               name="roster"
               rows={6}
@@ -35,14 +41,19 @@ export default async function AdminMembersPage() {
               placeholder={'Brett Smith, brett@example.com, (415) 555-0101\nIan Lee, ian@example.com, 415-555-0102'}
               className={`${inputClass} h-auto py-2 font-mono text-sm`}
             />
-            <Button type="submit" size="sm">
-              Import
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" size="sm" variant="secondary" name="mode" value="preview">
+                Preview
+              </Button>
+              <Button type="submit" size="sm" name="mode" value="apply">
+                Apply
+              </Button>
+            </div>
           </ActionForm>
         </Card>
         <Card>
           <h2 className="text-lg font-semibold">Add a member</h2>
-          <ActionForm action={createMember} className="mt-3 space-y-2">
+          <ActionForm action={createMember} className="mt-3 space-y-2" resetOnSuccess>
             <input name="name" required placeholder="Name" className={inputClass} />
             <input name="email" type="email" required placeholder="Email" className={inputClass} />
             <input name="phone" type="tel" placeholder="Mobile (optional)" className={inputClass} />

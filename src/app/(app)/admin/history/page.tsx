@@ -1,3 +1,4 @@
+import { requireAdmin } from '@/server/session'
 import { listPastTrips } from '@/server/history'
 import { listMembers } from '@/server/members'
 import { listSites } from '@/server/sites'
@@ -11,6 +12,7 @@ export const metadata = { title: 'Admin · History' }
 type Trip = Awaited<ReturnType<typeof listPastTrips>>[number]
 
 export default async function AdminHistoryPage() {
+  await requireAdmin()
   const [trips, people, sites] = await Promise.all([listPastTrips(), listMembers({ includeInactive: true }), listSites({ includeArchived: true })])
 
   const form = (t: Trip | null) => {

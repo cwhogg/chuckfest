@@ -22,7 +22,7 @@ export default async function AdminDatesPage() {
       <Card>
         <h2 className="text-lg font-semibold">1. Blackout dates</h2>
         <p className="text-sm text-muted">Dates the group can&apos;t do. Any window that touches one is left out of the poll.</p>
-        <ActionForm action={importBlackouts} className="mt-3 space-y-3">
+        <ActionForm action={importBlackouts} className="mt-3 space-y-3" resetOnSuccess>
           <Field label="Paste dates" hint="One per line: 2027-07-04, or 7/10/2027 - 7/12/2027, Ian's wedding">
             <textarea name="text" rows={5} className={`${inputClass} h-auto py-2 font-mono text-sm`} />
           </Field>

@@ -1,19 +1,25 @@
+import { requireAdmin } from '@/server/session'
 import { desc, eq } from 'drizzle-orm'
 import { db } from '@/db'
 import { members, notifications } from '@/db/schema'
 import { Badge, Card } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
+import { heartbeatStatus } from '@/server/health'
+import { TEST_SENDER } from '@/server/notify'
 import { sendTestToMe } from './actions'
 
 export const metadata = { title: 'Admin · Messages' }
 
 export default async function AdminMessagesPage() {
+  await requireAdmin()
   const log = await db
     .select({ n: notifications, name: members.name })
     .from(notifications)
     .leftJoin(members, eq(members.id, notifications.memberId))
     .orderBy(desc(notifications.createdAt))
     .limit(100)
+
+  const { beat, minutesAgo, running } = await heartbeatStatus()
 
   const flags = [
     ['Kill switch', process.env.EMAILS_DISABLED === 'true', 'All sending is off'],
@@ -32,7 +38,17 @@ export default async function AdminMessagesPage() {
               {on && <span className="text-muted">· {desc}</span>}
             </li>
           ))}
-          <li className="text-muted">Sender: {process.env.RESEND_FROM_EMAIL || 'Chuckfest <onboarding@resend.dev> (Resend test sender)'}</li>
+          <li className="text-muted">Sender: {process.env.RESEND_FROM_EMAIL || `${TEST_SENDER} (test sender: only reaches the email account owner)`}</li>
+          <li className="flex items-center gap-2">
+            <Badge tone={running ? 'pine' : 'ember'}>{running ? 'Running' : 'Not running'}</Badge>
+            Scheduled job
+            <span className="text-muted">
+              ·{' '}
+              {minutesAgo == null
+                ? 'has not reported in yet'
+                : `last ran ${minutesAgo === 0 ? 'less than a minute' : `${minutesAgo} ${minutesAgo === 1 ? 'minute' : 'minutes'}`} ago${beat?.sent.length ? `: ${beat.sent.join('; ')}` : ', nothing to send'}`}
+            </span>
+          </li>
         </ul>
         <p className="mt-2 text-xs text-muted">These are set as environment variables in Vercel.</p>
         <div className="mt-3">
@@ -66,6 +82,7 @@ export default async function AdminMessagesPage() {
                   <td className="px-3 py-2">{n.channel}</td>
                   <td className="px-3 py-2">
                     <Badge tone={n.status === 'sent' ? 'pine' : n.status === 'failed' ? 'ember' : 'quiet'}>{n.status}</Badge>
+                    {n.attempts > 1 && <span className="ml-1 text-xs text-muted">after {n.attempts} tries</span>}
                     {n.error && <span className="ml-1 text-xs text-muted">{n.error}</span>}
                   </td>
                 </tr>

@@ -74,12 +74,12 @@ export default async function TripPage() {
         </div>
       </section>
 
-      {(!me?.emergencyContactName || !me?.phone) && (
+      {!me?.emergencyContactName && (
         <Link href="/me" className="flex items-center gap-3 rounded-xl border border-gold bg-gold-soft/60 px-4 py-3 text-sm">
           <ShieldAlert size={20} className="shrink-0 text-bark" />
           <span>
-            <span className="font-semibold">Add your {!me?.phone ? 'mobile number' : ''}{!me?.phone && !me?.emergencyContactName ? ' and ' : ''}{!me?.emergencyContactName ? 'emergency contact' : ''}</span>
-            <span className="block text-muted">So we can text you and send your trip plan to someone at home.</span>
+            <span className="font-semibold">Add your emergency contact</span>
+            <span className="block text-muted">The day before the trip, we email them where you&apos;ll be and when you&apos;ll be back.</span>
           </span>
         </Link>
       )}
@@ -143,7 +143,7 @@ export default async function TripPage() {
         ) : (
           <Empty>No gear list yet.</Empty>
         )}
-        <ActionForm action={suggestGear} className="mt-2 flex gap-2" successMessage={null}>
+        <ActionForm action={suggestGear} className="mt-2 flex gap-2" successMessage={null} resetOnSuccess>
           <input name="name" required maxLength={100} placeholder="Add an item" className={inputClass} />
           <Button type="submit" variant="secondary">
             Add
@@ -223,7 +223,7 @@ export default async function TripPage() {
             </li>
           ))}
         </ul>
-        <ActionForm action={postTripComment} className="mt-2 space-y-2" successMessage={null}>
+        <ActionForm action={postTripComment} className="mt-2 space-y-2" successMessage={null} resetOnSuccess>
           <textarea name="body" required maxLength={2000} rows={2} placeholder="Say something to the group" className={`${inputClass} h-auto py-2`} />
           <Button type="submit" size="sm">
             Post

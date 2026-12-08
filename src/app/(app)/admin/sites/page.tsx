@@ -1,3 +1,4 @@
+import { requireAdmin } from '@/server/session'
 import { listSites } from '@/server/sites'
 import { Badge, Card } from '@/components/ui'
 import { SiteForm } from './site-form'
@@ -6,6 +7,7 @@ import { saveSite } from './actions'
 export const metadata = { title: 'Admin · Sites' }
 
 export default async function AdminSitesPage() {
+  await requireAdmin()
   const sites = await listSites({ includeArchived: true })
   return (
     <div className="space-y-4">
