@@ -20,7 +20,7 @@
   --color-ember-soft: #f9e3dc;
 
   --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-national-park), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
 }
 
 /* In a layer, so utility classes (e.g. text-card on a heading) can override these. */
@@ -39,6 +39,8 @@
     font-family: var(--font-display);
     color: var(--color-bark);
     letter-spacing: -0.015em;
+    /* Headings that wrap break into even lines, so no word is left on a line by itself. */
+    text-wrap: balance;
   }
 
   :focus-visible {
