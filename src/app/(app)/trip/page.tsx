@@ -7,10 +7,11 @@ import { listRides } from '@/server/logistics'
 import { coverage, getSupplyBoard } from '@/server/supplies'
 import { getDoseBoard } from '@/server/dose'
 import { getMemberById } from '@/server/members'
-import { Badge, Button, Card, Empty, Field, PageHeader, inputClass } from '@/components/ui'
+import { Button, Card, Empty, Field, PageHeader, inputClass } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { rangeLabel } from '@/lib/dates'
+import { AttendanceBoard } from '@/components/attendance-board'
 import { AttendancePicker } from './attendance-picker'
 import { dropRide, postTripComment, saveRide, toggleSeat } from './actions'
 
@@ -42,7 +43,6 @@ export default async function TripPage() {
     getMemberById(member.id),
   ])
   const mine = people.find((p) => p.id === member.id)?.status ?? null
-  const groups = { in: people.filter((p) => p.status === 'in'), maybe: people.filter((p) => p.status === 'maybe'), out: people.filter((p) => p.status === 'out'), none: people.filter((p) => !p.status) }
   const myRide = rides.find((r) => r.driverId === member.id)
   const logistics = Object.entries(LOGISTICS_LABELS).filter(([k]) => trip.logistics[k as keyof typeof LOGISTICS_LABELS])
 
@@ -53,28 +53,14 @@ export default async function TripPage() {
         subtitle={[site?.name, trip.startDate && trip.endDate ? rangeLabel({ startDate: trip.startDate, endDate: trip.endDate }) : null].filter(Boolean).join(' · ') || 'Dates and site to be decided'}
       />
 
-      <section aria-labelledby="going">
+      <section aria-labelledby="going" className="scroll-mt-20">
         <h2 id="going" className="mb-2 text-lg font-semibold">
           Are you going?
         </h2>
         <AttendancePicker current={mine} />
         {trip.attendanceDeadline && <p className="mt-2 text-sm text-muted">Please answer by {trip.attendanceDeadline}.</p>}
-        <div className="mt-3 grid gap-2 text-sm sm:grid-cols-4">
-          {(
-            [
-              ['in', 'In', 'pine'],
-              ['maybe', 'Maybe', 'gold'],
-              ['out', 'Out', 'ember'],
-              ['none', 'No answer', 'quiet'],
-            ] as const
-          ).map(([key, label, tone]) => (
-            <Card key={key} className="p-3">
-              <p className="mb-1 flex items-center justify-between font-semibold">
-                {label} <Badge tone={tone}>{groups[key].length}</Badge>
-              </p>
-              <p className="text-muted">{groups[key].map((p) => p.name).join(', ') || '—'}</p>
-            </Card>
-          ))}
+        <div className="mt-3">
+          <AttendanceBoard people={people} />
         </div>
       </section>
 

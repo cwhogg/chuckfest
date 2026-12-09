@@ -176,10 +176,11 @@ export async function generateDateOptions(
 async function answersFor(options: { id: string; startDate: string; endDate: string }[]) {
   if (!options.length) return []
   const rows = await db
-    .select({ memberId: dateResponses.memberId, dateOptionId: dateResponses.dateOptionId, status: dateResponses.status })
+    .select({ memberId: dateResponses.memberId, dateOptionId: dateResponses.dateOptionId, status: dateResponses.status, note: dateResponses.note })
     .from(dateResponses)
     .where(inArray(dateResponses.dateOptionId, options.map((o) => o.id)))
-  return rows.map((r) => ({ memberId: r.memberId, startDate: options.find((o) => o.id === r.dateOptionId)!.startDate, status: r.status }))
+  // Notes are kept in this record too, so removing an option never loses what someone wrote.
+  return rows.map((r) => ({ memberId: r.memberId, startDate: options.find((o) => o.id === r.dateOptionId)!.startDate, status: r.status, ...(r.note ? { note: r.note } : {}) }))
 }
 
 /** Add one window to the poll without touching the others or anyone's answers. */
@@ -210,6 +211,23 @@ export async function setDateResponse(memberId: string, dateOptionId: string, st
     .onConflictDoUpdate({ target: [dateResponses.memberId, dateResponses.dateOptionId], set: { status } })
 }
 
+export const MAX_DATE_NOTE = 200
+
+/**
+ * Add, change or clear the note on a member's answer for one date option. The note goes with
+ * an answer, so there must be one. Returns the stored note (null when cleared).
+ */
+export async function setDateNote(memberId: string, dateOptionId: string, note: string): Promise<string | null> {
+  const clean = note.replace(/\s+/g, ' ').trim().slice(0, MAX_DATE_NOTE) || null
+  const [row] = await db
+    .update(dateResponses)
+    .set({ note: clean })
+    .where(and(eq(dateResponses.memberId, memberId), eq(dateResponses.dateOptionId, dateOptionId)))
+    .returning({ note: dateResponses.note })
+  if (!row) throw new Error('Pick Yes, Maybe or No first, then add your note.')
+  return row.note
+}
+
 export async function getDatePoll(tripId: string, memberId: string) {
   const options = await db
     .select()
@@ -234,6 +252,12 @@ export async function getDatePoll(tripId: string, memberId: string) {
       maybeNames: names('maybe'),
       noNames: names('no'),
       mine: rs.find((r) => r.memberId === memberId)?.status ?? null,
+      myNote: rs.find((r) => r.memberId === memberId)?.note ?? null,
+      // What people said about their answer, by name.
+      notes: rs
+        .filter((r) => r.note)
+        .map((r) => ({ memberId: r.memberId, name: active.find((m) => m.id === r.memberId)?.name ?? '?', status: r.status, note: r.note! }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
     }
   })
   const responded = new Set(responses.map((r) => r.memberId))

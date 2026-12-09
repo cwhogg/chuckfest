@@ -58,7 +58,7 @@ export function DatePrompt({ prompt, year }: { prompt: Prompt; year: number }) {
               </p>
             </div>
             <DateFlags conflicts={o.conflicts} notes={o.notes} />
-            <DateChoice optionId={o.id} mine={o.mine} />
+            <DateChoice optionId={o.id} mine={o.mine} note={o.myNote} />
           </li>
         ))}
       </ul>
