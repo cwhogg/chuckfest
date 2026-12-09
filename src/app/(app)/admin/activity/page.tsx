@@ -70,12 +70,12 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
             )}
             {a.hiddenChecks > 0 && (
               <Link href={link({ who, checks: true, all })} className="font-semibold text-lake">
-                Show {a.hiddenChecks} automated {a.hiddenChecks === 1 ? 'check' : 'checks'}
+                Show {a.hiddenChecks} automated {a.hiddenChecks === 1 ? 'check or test' : 'checks and tests'}
               </Link>
             )}
             {includeChecks && (
               <Link href={link({ who, all })} className="font-semibold text-lake">
-                Hide automated checks
+                Hide automated checks and tests
               </Link>
             )}
           </p>

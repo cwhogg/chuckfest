@@ -15,13 +15,24 @@ function onBehalf(note: unknown): string {
   return ''
 }
 
+/**
+ * A scripted check or test of the site, not something a person did: a sign-in from a scripted
+ * browser, anything else done from one (marked `automated` when it is recorded), and entries
+ * labelled as a check or a test. They stay in the log but are left off the Activity screen.
+ */
+function isScripted(row: { action: string; details: Record<string, unknown> }): boolean {
+  if (row.details.automated === true) return true
+  if (row.action === 'auth.sign_in' && row.details.device === AUTOMATED) return true
+  return typeof row.details.note === 'string' && /automated check|browser (check|test)/i.test(row.details.note)
+}
+
 export type ActivityEntry = {
   id: string
   at: Date
   memberId: string | null
   who: string
   what: string
-  /** A scripted check of the site, not a person. */
+  /** A scripted check or test of the site, not a person. Hidden unless asked for. */
   automated: boolean
   /** Done for an admin from chat, or by a test, rather than by them at the screen. */
   onBehalf: boolean
@@ -32,7 +43,7 @@ export type ActivityEntry = {
  * site votes, attendance, and a log of what happened and when. People are listed most recently
  * active first, and the log newest first.
  *
- * Sign-ins made by scripted checks of the site are left out unless `includeChecks` is set.
+ * Scripted checks and tests of the site are left out unless `includeChecks` is set.
  */
 export async function getActivity(trip: Trip | null, opts: { includeChecks?: boolean; memberId?: string; limit?: number } = {}) {
   const [people, options, log] = await Promise.all([
@@ -55,8 +66,8 @@ export async function getActivity(trip: Trip | null, opts: { includeChecks?: boo
     at: row.createdAt,
     memberId: row.memberId,
     who: (row.memberId && memberName(row.memberId)) || 'Someone no longer on the roster',
-    what: describeAction(row.action, row.details, { member: memberName, site: siteName }) + onBehalf(row.details.note),
-    automated: row.action === 'auth.sign_in' && row.details.device === AUTOMATED,
+    what: describeAction(row.action, row.details, { member: memberName, site: siteName }) + (onBehalf(row.details.note) || (row.details.automated === true && row.action !== 'auth.sign_in' ? ' (an automated test)' : '')),
+    automated: isScripted(row),
     onBehalf: onBehalf(row.details.note) !== '',
   }))
   const signIns = log.filter((row) => row.action === 'auth.sign_in' && (opts.includeChecks || row.details.device !== AUTOMATED))

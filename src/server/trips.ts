@@ -20,6 +20,8 @@ import {
   type TripStage,
   type TripLogistics,
 } from '@/db/schema'
+import { headers } from 'next/headers'
+import { AUTOMATED, deviceLabel } from '@/lib/device'
 import { generateWindows, rankWindows } from '@/lib/dates'
 import { inYear } from '@/lib/blackouts'
 import { KNOWN_FINALS, WORLD_CUP_NOTE, isWorldCupYear, worldCupSettingKey, type FinalWeekend } from '@/lib/world-cup'
@@ -27,7 +29,21 @@ import { KNOWN_FINALS, WORLD_CUP_NOTE, isWorldCupYear, worldCupSettingKey, type 
 export type Trip = typeof tripYears.$inferSelect
 
 export async function audit(memberId: string | null, action: string, details: Record<string, unknown> = {}) {
-  await db.insert(auditLog).values({ memberId, action, details })
+  await db.insert(auditLog).values({ memberId, action, details: (await fromScript()) ? { ...details, automated: true } : details })
+}
+
+/**
+ * True when the request came from a scripted browser (a test of the site) rather than a person.
+ * Such entries are still recorded, marked `automated`; the Activity screen leaves them out
+ * unless asked to show them.
+ */
+async function fromScript(): Promise<boolean> {
+  try {
+    return deviceLabel((await headers()).get('user-agent')) === AUTOMATED
+  } catch {
+    // Not in a request (a scheduled job, a script, a unit test): nothing to go on.
+    return false
+  }
 }
 
 /** The trip being planned: the latest year that isn't archived, else the latest year. */
