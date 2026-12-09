@@ -2,6 +2,7 @@
 
 import { authClient } from '@/lib/auth-client'
 import { Button } from '@/components/ui'
+import { forgetSavedPage } from '@/components/trail-map/offline'
 
 export function SignOutButton() {
   return (
@@ -13,6 +14,8 @@ export function SignOutButton() {
         } catch {
           // Fall through: a full page load below shows whether the sign-out took.
         }
+        // The map page saved for offline use was made for this member; saved map areas are kept.
+        await forgetSavedPage().catch(() => {})
         // A full page load on purpose: it clears everything from the signed-in session, and if the
         // site's address has changed since this page opened it lands on the right one.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination

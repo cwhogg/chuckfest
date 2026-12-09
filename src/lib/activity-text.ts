@@ -76,6 +76,10 @@ export function describeAction(action: string, details: Details, names: { member
       return `Removed the dose product ${str(details.name)}`
     case 'dose.notes':
       return 'Edited the dose notes'
+    case 'map.track_add':
+      return `Shared the GPX file ${str(details.name)} on the map (${plural(num(details.tracks), 'track')}, ${plural(num(details.waypoints), 'waypoint')})`
+    case 'map.track_remove':
+      return `Removed the GPX file ${str(details.name)} from the map`
     case 'blackouts.yearly':
       return details.yearly ? 'Set a date to avoid to repeat every year' : 'Set a date to avoid to apply to one year only'
     case 'dates.world_cup':

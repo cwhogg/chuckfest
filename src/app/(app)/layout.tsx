@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Shield } from 'lucide-react'
 import { requireMember } from '@/server/session'
 import { BottomNav, TopNav } from '@/components/nav'
+import { ServiceWorker } from '@/components/service-worker'
 
 export default async function AppLayout({ children }: LayoutProps<'/'>) {
   const member = await requireMember()
@@ -38,6 +39,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
       </header>
       <main className="mx-auto max-w-5xl px-4 py-5 sm:py-8">{children}</main>
       <BottomNav />
+      <ServiceWorker />
     </div>
   )
 }
