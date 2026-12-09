@@ -4,11 +4,13 @@ import { getActiveTrip } from '@/server/trips'
 import { getActivity } from '@/server/activity'
 import { Badge, Card, cn } from '@/components/ui'
 import { rangeLabel } from '@/lib/dates'
+import { groupByDay } from '@/lib/activity-feed'
 
 export const metadata = { title: 'Admin · Activity' }
 
 const PT = 'America/Los_Angeles'
 const when = (d: Date) => d.toLocaleString('en-US', { timeZone: PT, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+const time = (d: Date) => d.toLocaleString('en-US', { timeZone: PT, hour: 'numeric', minute: '2-digit' })
 const day = (d: Date) => d.toLocaleString('en-US', { timeZone: PT, month: 'short', day: 'numeric' })
 
 const ANSWER = {
@@ -16,6 +18,8 @@ const ANSWER = {
   maybe: { label: 'Maybe', short: 'M', cell: 'bg-gold text-ink' },
   no: { label: 'No', short: 'N', cell: 'bg-ember text-card' },
 } as const
+/** How many entries the feed shows before "Show all". */
+const RECENT = 30
 const GOING = { in: ['In', 'pine'], maybe: ['Maybe', 'gold'], out: ['Out', 'ember'] } as const
 
 export default async function AdminActivityPage({ searchParams }: PageProps<'/admin/activity'>) {
@@ -23,13 +27,17 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
   const params = await searchParams
   const who = typeof params.who === 'string' ? params.who : undefined
   const includeChecks = params.checks === '1'
+  const all = params.all === '1'
   const trip = await getActiveTrip()
-  const a = await getActivity(trip, { includeChecks, memberId: who })
+  // The feed opens on the latest few; one person's feed, or "show all", lists more.
+  const a = await getActivity(trip, { includeChecks, memberId: who, limit: who || all ? 500 : RECENT })
+  const days = groupByDay(a.entries)
   const filtered = who ? a.people.find((p) => p.id === who) : undefined
-  const link = (next: { who?: string; checks?: boolean }) => {
+  const link = (next: { who?: string; checks?: boolean; all?: boolean }) => {
     const q = new URLSearchParams()
     if (next.who) q.set('who', next.who)
     if (next.checks) q.set('checks', '1')
+    if (next.all) q.set('all', '1')
     const s = q.toString()
     return `/admin/activity${s ? `?${s}` : ''}#log`
   }
@@ -51,13 +59,86 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
         ))}
       </section>
 
+      <section id="log" className="scroll-mt-4">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className="text-lg font-semibold">{filtered ? `Activity for ${filtered.name}` : 'Latest activity'}</h2>
+          <p className="flex flex-wrap gap-x-4 text-sm">
+            {who && (
+              <Link href={link({ checks: includeChecks, all })} className="font-semibold text-lake">
+                Show everyone
+              </Link>
+            )}
+            {a.hiddenChecks > 0 && (
+              <Link href={link({ who, checks: true, all })} className="font-semibold text-lake">
+                Show {a.hiddenChecks} automated {a.hiddenChecks === 1 ? 'check' : 'checks'}
+              </Link>
+            )}
+            {includeChecks && (
+              <Link href={link({ who, all })} className="font-semibold text-lake">
+                Hide automated checks
+              </Link>
+            )}
+          </p>
+        </div>
+        <div className="relative overflow-x-auto rounded-xl border border-line bg-card">
+          <table className="w-full text-sm">
+            <thead className="sr-only">
+              <tr>
+                <th>Time</th>
+                <th>Who</th>
+                <th>What</th>
+              </tr>
+            </thead>
+            {days.map((d) => (
+              <tbody key={d.key} className="divide-y divide-line border-t border-line first:border-t-0">
+                <tr className="bg-paper">
+                  <th scope="rowgroup" colSpan={3} className="px-3 py-1.5 text-left text-xs font-semibold text-muted">
+                    {d.label}
+                  </th>
+                </tr>
+                {d.entries.map((e) => (
+                  <tr key={e.id} className={cn(e.automated && 'text-muted')}>
+                    <td className="w-px whitespace-nowrap px-3 py-1.5 tabular-nums text-muted">{time(e.at)}</td>
+                    <td className="w-px whitespace-nowrap px-3 py-1.5 font-semibold">{e.who}</td>
+                    <td className="px-3 py-1.5">{e.what}</td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+            {!a.entries.length && (
+              <tbody>
+                <tr>
+                  <td colSpan={3} className="px-3 py-4 text-muted">
+                    Nothing logged yet.
+                  </td>
+                </tr>
+              </tbody>
+            )}
+          </table>
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          {a.totalEntries > a.entries.length && (
+            <>
+              Showing the latest {a.entries.length} of {a.totalEntries}.{' '}
+              <Link href={link({ who, checks: includeChecks, all: true })} className="font-semibold text-lake">
+                Show all
+              </Link>
+              .{' '}
+            </>
+          )}
+          Newest first; times are Pacific. Every sign-in, date answer, site vote and attendance answer is recorded here, along with what admins change. Emails are on
+          the Messages tab.
+        </p>
+      </section>
+
       <section>
         <h2 className="mb-2 text-lg font-semibold">Everyone</h2>
         <div className="relative overflow-x-auto rounded-xl border border-line bg-card">
-          <table className="w-full min-w-[44rem] text-sm">
+          <table className="w-full min-w-[52rem] text-sm">
             <thead>
               <tr>
                 <th className={th}>Name</th>
+                <th className={th}>Last active</th>
                 <th className={th}>Last signed in</th>
                 <th className={th}>Dates</th>
                 <th className={th}>Site votes</th>
@@ -73,6 +154,16 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
                       {p.name}
                     </Link>
                     {p.role === 'admin' && <span className="ml-1.5 text-xs text-muted">admin</span>}
+                  </td>
+                  <td className="px-3 py-2">
+                    {p.lastActive ? (
+                      <>
+                        {when(p.lastActive.at)}
+                        <span className="block text-xs text-muted">{p.lastActive.what}</span>
+                      </>
+                    ) : (
+                      <span className="text-muted">Nothing yet</span>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     {p.lastSignIn ? (
@@ -106,7 +197,7 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-xs text-muted">Select a name to see only that person in the log below.</p>
+        <p className="mt-2 text-xs text-muted">Most recently active first. Select a name to see only that person&apos;s activity.</p>
       </section>
 
       <section>
@@ -198,60 +289,6 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
             <p className="text-sm text-muted">Nobody has voted for a site yet. Members are asked to vote once the trip reaches the &quot;Pick site&quot; stage.</p>
           </Card>
         )}
-      </section>
-
-      <section id="log" className="scroll-mt-4">
-        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 className="text-lg font-semibold">{filtered ? `Log for ${filtered.name}` : 'Log'}</h2>
-          <p className="flex flex-wrap gap-x-4 text-sm">
-            {who && (
-              <Link href={link({ checks: includeChecks })} className="font-semibold text-lake">
-                Show everyone
-              </Link>
-            )}
-            {a.hiddenChecks > 0 && (
-              <Link href={link({ who, checks: true })} className="font-semibold text-lake">
-                Show {a.hiddenChecks} automated {a.hiddenChecks === 1 ? 'check' : 'checks'}
-              </Link>
-            )}
-            {includeChecks && (
-              <Link href={link({ who })} className="font-semibold text-lake">
-                Hide automated checks
-              </Link>
-            )}
-          </p>
-        </div>
-        <div className="relative overflow-x-auto rounded-xl border border-line bg-card">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th className={th}>When</th>
-                <th className={th}>Who</th>
-                <th className={th}>What</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {a.entries.map((e) => (
-                <tr key={e.id} className={cn(e.automated && 'text-muted')}>
-                  <td className="whitespace-nowrap px-3 py-1.5 text-muted">{when(e.at)}</td>
-                  <td className="whitespace-nowrap px-3 py-1.5 font-semibold">{e.who}</td>
-                  <td className="px-3 py-1.5">{e.what}</td>
-                </tr>
-              ))}
-              {!a.entries.length && (
-                <tr>
-                  <td colSpan={3} className="px-3 py-4 text-muted">
-                    Nothing logged yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-2 text-xs text-muted">
-          {a.totalEntries > a.entries.length ? `Showing the latest ${a.entries.length} of ${a.totalEntries}. ` : ''}
-          Times are Pacific. Every sign-in, date answer, site vote and attendance answer is recorded here, along with what admins change. Emails are on the Messages tab.
-        </p>
       </section>
     </div>
   )

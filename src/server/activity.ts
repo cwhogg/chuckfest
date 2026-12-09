@@ -15,11 +15,22 @@ function onBehalf(note: unknown): string {
   return ''
 }
 
-export type ActivityEntry = { id: string; at: Date; memberId: string | null; who: string; what: string; automated: boolean }
+export type ActivityEntry = {
+  id: string
+  at: Date
+  memberId: string | null
+  who: string
+  what: string
+  /** A scripted check of the site, not a person. */
+  automated: boolean
+  /** Done for an admin from chat, or by a test, rather than by them at the screen. */
+  onBehalf: boolean
+}
 
 /**
  * Everything an admin needs to see who is using the app: sign-ins, date answers,
- * site votes, attendance, and a log of what happened and when.
+ * site votes, attendance, and a log of what happened and when. People are listed most recently
+ * active first, and the log newest first.
  *
  * Sign-ins made by scripted checks of the site are left out unless `includeChecks` is set.
  */
@@ -46,11 +57,14 @@ export async function getActivity(trip: Trip | null, opts: { includeChecks?: boo
     who: (row.memberId && memberName(row.memberId)) || 'Someone no longer on the roster',
     what: describeAction(row.action, row.details, { member: memberName, site: siteName }) + onBehalf(row.details.note),
     automated: row.action === 'auth.sign_in' && row.details.device === AUTOMATED,
+    onBehalf: onBehalf(row.details.note) !== '',
   }))
   const signIns = log.filter((row) => row.action === 'auth.sign_in' && (opts.includeChecks || row.details.device !== AUTOMATED))
 
-  const summary = people.map((m) => {
+  const unsorted = people.map((m) => {
     const mine = signIns.filter((s) => s.memberId === m.id)
+    // The newest thing this person did themselves: not a scripted check, and not something done for them.
+    const latest = entries.find((e) => e.memberId === m.id && !e.automated && !e.onBehalf)
     const myAnswers = answers.filter((a) => a.memberId === m.id)
     const myVotes = votes.filter((v) => v.memberId === m.id)
     return {
@@ -62,13 +76,16 @@ export async function getActivity(trip: Trip | null, opts: { includeChecks?: boo
       lastDevice: typeof mine[0]?.details.device === 'string' ? mine[0].details.device : null,
       answers: Object.fromEntries(myAnswers.map((a) => [a.dateOptionId, a.status])) as Record<string, DateResponse>,
       answered: myAnswers.length,
-      lastAnswer: myAnswers.reduce<Date | null>((latest, a) => (!latest || a.updatedAt > latest ? a.updatedAt : latest), null),
+      lastAnswer: myAnswers.reduce<Date | null>((newest, a) => (!newest || a.updatedAt > newest ? a.updatedAt : newest), null),
+      lastActive: latest ? { at: latest.at, what: latest.what } : null,
       votes: myVotes.map((v) => siteName(v.siteId) ?? 'A site that was removed').sort(),
       going: going.find((g) => g.memberId === m.id)?.status ?? null,
       hasEmergencyContact: Boolean(m.emergencyContactName && (m.emergencyContactPhone || m.emergencyContactEmail)),
       hasPhone: Boolean(m.phone),
     }
   })
+  // Most recently active first; people who have done nothing yet follow, by name.
+  const summary = [...unsorted].sort((a, b) => (b.lastActive?.at.getTime() ?? 0) - (a.lastActive?.at.getTime() ?? 0) || a.name.localeCompare(b.name))
 
   const ranking = [...new Set(votes.map((v) => v.siteId))]
     .map((id) => ({

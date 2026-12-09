@@ -27,6 +27,7 @@ import { toggleVote } from '@/app/(app)/sites/actions'
 import { setMyAttendance } from '@/app/(app)/trip/actions'
 import { describeAction } from '@/lib/activity-text'
 import { deviceLabel } from '@/lib/device'
+import { groupByDay } from '@/lib/activity-feed'
 
 const form = (fields: Record<string, string>) => {
   const f = new FormData()
@@ -98,6 +99,39 @@ describe('the activity screen', () => {
       ['Lake A', ['Ann', 'Bob']],
       ['Peak B', ['Ann']],
     ])
+  })
+
+  it('lists people by who was active most recently, and the feed newest first by day', async () => {
+    await makeDateOptions(form({ from: '2027-06-01', to: '2027-06-20', startWeekday: '3', nights: '4' }))
+    const trip = (await getActiveTrip())!
+    const [first] = (await getActivity(trip)).options
+    const at = (iso: string) => new Date(iso)
+    const log = (who: Who, action: string, details: Record<string, unknown>, when: string) => db.insert(auditLog).values({ memberId: who.id, action, details, createdAt: at(when) })
+    const cara = await seedMember(db, { name: 'Cara', role: 'member' })
+    await db.delete(auditLog)
+    await log(bob, 'auth.sign_in', { method: 'a sign-in email', device: 'iPhone' }, '2026-12-07T18:00:00Z')
+    await log(ann, 'dates.answer', { startDate: first.startDate, endDate: first.endDate, status: 'yes' }, '2026-12-08T20:00:00Z')
+    await log(bob, 'dates.answer', { startDate: first.startDate, endDate: first.endDate, status: 'no' }, '2026-12-09T01:30:00Z')
+    // Neither of these is the admin using the app: one was done for them from chat, one is a scripted check.
+    await log(admin, 'blackouts.add', { count: 2, note: 'Entered for the admin from chat, Dec 8 2026' }, '2026-12-09T02:00:00Z')
+    await log(admin, 'auth.sign_in', { method: 'a personal link', device: 'Automated check' }, '2026-12-09T03:00:00Z')
+
+    const a = await getActivity(trip)
+    expect(a.people.map((p) => p.name)).toEqual(['Bob', 'Ann', 'Admin', 'Cara'])
+    expect(a.people[0].lastActive).toEqual({ at: at('2026-12-09T01:30:00Z'), what: 'Answered No for Jun 2 – 6' })
+    expect(a.people.find((p) => p.id === admin.id)!.lastActive).toBeNull()
+    expect(a.people.find((p) => p.id === cara.id)!.lastActive).toBeNull()
+    expect(a.entries.map((e) => e.at.toISOString())).toEqual(['2026-12-09T02:00:00.000Z', '2026-12-09T01:30:00.000Z', '2026-12-08T20:00:00.000Z', '2026-12-07T18:00:00.000Z'])
+
+    // Days are Pacific days: 1:30 am UTC on the 9th is still the evening of the 8th.
+    const days = groupByDay(a.entries, at('2026-12-09T04:00:00Z'))
+    expect(days.map((d) => [d.label, d.entries.length])).toEqual([
+      ['Today, Tuesday, December 8', 3],
+      ['Yesterday, Monday, December 7', 1],
+    ])
+    expect(groupByDay([{ at: at('2025-10-18T16:00:00Z') }], at('2026-12-09T04:00:00Z'))[0].label).toBe('Saturday, October 18, 2025')
+    expect(groupByDay([{ at: at('2026-10-18T16:00:00Z') }], at('2026-12-09T04:00:00Z'))[0].label).toBe('Sunday, October 18')
+    expect(groupByDay([])).toEqual([])
   })
 
   it('logs every answer, vote and attendance change, including changes of mind', async () => {
