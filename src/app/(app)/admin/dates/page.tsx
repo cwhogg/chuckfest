@@ -1,11 +1,12 @@
-import { getActiveTrip, getDatePoll, listBlackouts } from '@/server/trips'
+import { blackoutsFor, getActiveTrip, getDatePoll, getWorldCupFinal, listBlackouts } from '@/server/trips'
 import { requireAdmin } from '@/server/session'
 import { Badge, Button, Card, Empty, Field, inputClass } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { overlaps, rangeLabel, weekday } from '@/lib/dates'
-import { daysInRange } from '@/lib/blackouts'
-import { addBlackout, addDateOptionByHand, deleteBlackout, importBlackouts, makeDateOptions, removeDateOptionByHand } from '../actions'
+import { daysInRange, inYear } from '@/lib/blackouts'
+import { isWorldCupYear } from '@/lib/world-cup'
+import { addBlackout, addDateOptionByHand, deleteBlackout, importBlackouts, makeDateOptions, removeDateOptionByHand, repeatBlackout, saveWorldCupFinal } from '../actions'
 import { BlackoutPicker } from './blackout-picker'
 
 export const metadata = { title: 'Admin · Dates' }
@@ -16,7 +17,10 @@ export default async function AdminDatesPage() {
   const admin = await requireAdmin()
   const trip = await getActiveTrip()
   if (!trip) return <Empty>Start a trip first.</Empty>
-  const [blackouts, poll] = await Promise.all([listBlackouts(), getDatePoll(trip.id, admin.id)])
+  const [blackouts, thisYear, worldCupFinal, poll] = await Promise.all([listBlackouts(), blackoutsFor(trip.year), getWorldCupFinal(trip.year), getDatePoll(trip.id, admin.id)])
+  // The calendar shows yearly dates in the years either side too, so paging past December still shows them.
+  const yearly = blackouts.filter((b) => b.yearly)
+  const onCalendar = [...thisYear, ...inYear(yearly, trip.year - 1), ...inYear(yearly, trip.year + 1)]
   const answered = poll.memberCount - poll.missing.length
 
   return (
@@ -24,15 +28,16 @@ export default async function AdminDatesPage() {
       <Card>
         <h2 className="text-lg font-semibold">1. Blackout dates</h2>
         <p className="text-sm text-muted">
-          Dates the group can&apos;t do. Any window that touches one is left out of the poll, unless it is marked &quot;not a blocker&quot;.
+          Dates the group avoids. Any window that touches one is left out of the poll, unless it is marked &quot;not a blocker&quot;. A date marked
+          &quot;every year&quot; (a birthday) carries over to each new trip.
         </p>
-        <BlackoutPicker action={addBlackout} blackouts={blackouts.map((b) => ({ startDate: b.startDate, endDate: b.endDate, note: b.note, blocking: b.blocking }))} firstMonth={`${trip.year}-06`} />
+        <BlackoutPicker action={addBlackout} blackouts={onCalendar.map((b) => ({ startDate: b.startDate, endDate: b.endDate, note: b.note, blocking: b.blocking }))} firstMonth={`${trip.year}-06`} />
         {blackouts.length > 0 && (
           <ul className="mt-4 divide-y divide-line rounded-lg border border-line">
             {blackouts.map((b) => (
               <li key={b.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm">
                 <span>
-                  {rangeLabel(b)}, {b.startDate.slice(0, 4)}
+                  {rangeLabel(b)}, {b.yearly ? 'every year' : b.startDate.slice(0, 4)}
                   {b.note && <span className="text-muted"> · {b.note}</span>}
                   {!b.blocking && (
                     <Badge tone="gold" className="ml-2">
@@ -40,12 +45,36 @@ export default async function AdminDatesPage() {
                     </Badge>
                   )}
                 </span>
-                <ActionButton action={deleteBlackout.bind(null, b.id)} variant="quiet" size="sm">
-                  Remove
-                </ActionButton>
+                <span className="flex shrink-0 items-center">
+                  <ActionButton action={repeatBlackout.bind(null, b.id, !b.yearly)} variant="quiet" size="sm">
+                    {b.yearly ? `${b.startDate.slice(0, 4)} only` : 'Every year'}
+                  </ActionButton>
+                  <ActionButton action={deleteBlackout.bind(null, b.id)} variant="quiet" size="sm">
+                    Remove
+                  </ActionButton>
+                </span>
               </li>
             ))}
           </ul>
+        )}
+        {isWorldCupYear(trip.year) && (
+          <div className="mt-4 rounded-lg border border-gold bg-gold-soft/50 p-3">
+            <h3 className="text-base font-semibold">World Cup final weekend</h3>
+            <p className="text-sm text-muted">
+              {trip.year} is a World Cup year. {worldCupFinal ? `The final weekend is set to ${rangeLabel(worldCupFinal)} and counts as a date to avoid.` : 'Set the weekend of the final so windows that touch it are left out. Until then, voters see a general warning.'}
+            </p>
+            <ActionForm action={saveWorldCupFinal} className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+              <Field label="Saturday">
+                <input type="date" name="startDate" defaultValue={worldCupFinal?.startDate ?? ''} min={`${trip.year}-06-01`} max={`${trip.year}-08-31`} className={inputClass} />
+              </Field>
+              <Field label="Sunday">
+                <input type="date" name="endDate" defaultValue={worldCupFinal?.endDate ?? ''} min={`${trip.year}-06-01`} max={`${trip.year}-08-31`} className={inputClass} />
+              </Field>
+              <Button type="submit" size="sm" variant="secondary" className="col-span-2 h-11 sm:col-span-1">
+                Save
+              </Button>
+            </ActionForm>
+          </div>
         )}
         <details className="mt-4 text-sm">
           <summary className="cursor-pointer font-semibold text-lake">Type or paste several at once</summary>
@@ -75,7 +104,7 @@ export default async function AdminDatesPage() {
             <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
               {poll.options.map((o) => {
                 const answers = o.yes + o.maybe + o.no
-                const ruledOut = blackouts.filter((b) => b.blocking && overlaps(o, b))
+                const ruledOut = thisYear.filter((b) => b.blocking && overlaps(o, b))
                 return (
                   <li key={o.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5 text-sm">
                     <span>

@@ -31,6 +31,7 @@ export function BlackoutPicker({
   const [hover, setHover] = useState('')
   const [reason, setReason] = useState('')
   const [blocking, setBlocking] = useState(true)
+  const [yearly, setYearly] = useState(false)
   const [result, setResult] = useState<ActionResult<unknown> | null>(null)
   const [isPending, startTransition] = useTransition()
   const root = useRef<HTMLDivElement>(null)
@@ -82,6 +83,7 @@ export function BlackoutPicker({
     data.set('endDate', sel.end || sel.start)
     data.set('note', reason)
     data.set('blocking', blocking ? 'yes' : 'no')
+    data.set('yearly', yearly ? 'yes' : 'no')
     startTransition(async () => {
       const r = await action(data)
       setResult(r)
@@ -89,6 +91,7 @@ export function BlackoutPicker({
         setSel({ start: '', end: '' })
         setReason('')
         setBlocking(true)
+        setYearly(false)
       }
     })
   }
@@ -216,6 +219,13 @@ export function BlackoutPicker({
             <span className="block text-muted">Keep trip windows on these dates, and show the reason to voters as a note.</span>
           </span>
         </label>
+        <label className="flex items-start gap-2.5 text-sm">
+          <input type="checkbox" checked={yearly} onChange={(e) => setYearly(e.target.checked)} className="mt-0.5 h-5 w-5 accent-pine" />
+          <span>
+            <span className="font-semibold text-ink">Repeats every year</span>
+            <span className="block text-muted">For a birthday or anniversary. It applies to every future trip without being added again.</span>
+          </span>
+        </label>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" size="sm" disabled={!sel.start}>
             {isPending ? 'Adding…' : blocking ? 'Add blackout' : 'Add note'}
@@ -229,6 +239,7 @@ export function BlackoutPicker({
                 setSel({ start: '', end: '' })
                 setReason('')
                 setBlocking(true)
+                setYearly(false)
                 setResult(null)
               }}
             >

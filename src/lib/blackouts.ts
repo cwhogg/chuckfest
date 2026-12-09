@@ -92,3 +92,28 @@ export function checkBlackout(input: { startDate: string; endDate?: string | nul
   const note = (input.note ?? '').trim().slice(0, 120)
   return { startDate, endDate, note: note || null }
 }
+
+type Dated = { startDate: string; endDate: string; yearly?: boolean }
+
+const realDay = (y: number, monthDay: string) => {
+  const iso = `${y}-${monthDay}`
+  // February 29 in a year without one falls back to February 28.
+  return dayNumber(iso) == null ? `${y}-02-28` : iso
+}
+
+/**
+ * The dates to avoid as they fall in one year. A yearly date (a birthday) is moved to that
+ * year; a one-off date is returned only if it touches that year.
+ */
+export function inYear<T extends Dated>(rows: T[], year: number): T[] {
+  const out: T[] = []
+  for (const row of rows) {
+    if (!row.yearly) {
+      if (Number(row.startDate.slice(0, 4)) <= year && year <= Number(row.endDate.slice(0, 4))) out.push(row)
+      continue
+    }
+    const span = Number(row.endDate.slice(0, 4)) - Number(row.startDate.slice(0, 4))
+    out.push({ ...row, startDate: realDay(year, row.startDate.slice(5)), endDate: realDay(year + span, row.endDate.slice(5)) })
+  }
+  return out.sort((a, b) => a.startDate.localeCompare(b.startDate))
+}

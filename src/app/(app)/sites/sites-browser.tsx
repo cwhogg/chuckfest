@@ -6,6 +6,8 @@ import { List, Map as MapIcon } from 'lucide-react'
 import { SiteMapLazy } from '@/components/site-map-lazy'
 import type { MapSite } from '@/components/site-map'
 import { Badge, cn, inputClass } from '@/components/ui'
+import { DifficultyBadge } from '@/components/difficulty-badge'
+import type { Difficulty } from '@/lib/shenandoah'
 import { VoteButton } from './vote-button'
 
 export type SiteRow = {
@@ -19,6 +21,8 @@ export type SiteRow = {
   distanceMiles: number | null
   elevationGainFt: number | null
   totalScore: number | null
+  /** Shenandoah difficulty of the hike in; null when the miles or gain are missing. */
+  difficulty: Difficulty | null
   rankingNotes: string | null
   votes: number
   voters: string[]
@@ -26,7 +30,7 @@ export type SiteRow = {
   highlight?: 'chosen' | 'backup'
 }
 
-type Sort = 'score' | 'votes' | 'distance' | 'name'
+type Sort = 'score' | 'votes' | 'distance' | 'difficulty' | 'name'
 
 export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRow[]; canVoteMore: boolean; votingLocked: boolean }) {
   const [query, setQuery] = useState('')
@@ -40,6 +44,7 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
       score: (a, b) => (b.totalScore ?? 0) - (a.totalScore ?? 0),
       votes: (a, b) => b.votes - a.votes || (b.totalScore ?? 0) - (a.totalScore ?? 0),
       distance: (a, b) => (a.distanceMiles ?? 99) - (b.distanceMiles ?? 99),
+      difficulty: (a, b) => (a.difficulty?.score ?? 9999) - (b.difficulty?.score ?? 9999),
       name: (a, b) => a.name.localeCompare(b.name),
     }
     return [...filtered].sort(by[sort])
@@ -68,6 +73,7 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
           <option value="score">Best match</option>
           <option value="votes">Most votes</option>
           <option value="distance">Shortest hike</option>
+          <option value="difficulty">Easiest hike</option>
           <option value="name">A–Z</option>
         </select>
         <div className="flex rounded-lg border border-line bg-card p-0.5 lg:hidden">
@@ -112,6 +118,7 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
                   {r.highlight === 'chosen' && <Badge tone="gold">Chosen</Badge>}
                   {r.highlight === 'backup' && <Badge tone="gold">Backup</Badge>}
                   {r.totalScore != null && <Badge tone="pine">{r.totalScore}/100</Badge>}
+                  {r.difficulty && <DifficultyBadge value={r.difficulty} />}
                   {r.distanceMiles != null && <span className="text-muted">{r.distanceMiles} mi</span>}
                   {r.elevationGainFt != null && <span className="text-muted">· {r.elevationGainFt.toLocaleString()} ft gain</span>}
                 </div>

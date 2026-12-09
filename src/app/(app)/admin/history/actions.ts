@@ -6,6 +6,9 @@ import { attempt } from '@/server/result'
 import { deletePastTrip, savePastTrip } from '@/server/history'
 import { audit } from '@/server/trips'
 
+/** How many day-hike rows the form sends for one trip. */
+const DAY_HIKE_ROWS = 6
+
 const txt = (f: FormData, k: string) => String(f.get(k) ?? '').trim() || null
 const num = (f: FormData, k: string) => {
   const v = txt(f, k)
@@ -45,10 +48,6 @@ export async function savePast(id: string | null, formData: FormData) {
         elevationGainFt: num(formData, 'elevationGainFt') == null ? null : Math.round(num(formData, 'elevationGainFt')!),
         campElevationFt: num(formData, 'campElevationFt') == null ? null : Math.round(num(formData, 'campElevationFt')!),
         campground: txt(formData, 'campground'),
-        difficultyRating: whole('difficultyRating'),
-        dayHikeName: txt(formData, 'dayHikeName'),
-        dayHikeMiles: num(formData, 'dayHikeMiles'),
-        dayHikeGainFt: whole('dayHikeGainFt'),
         albumUrl: link('albumUrl'),
         coverPhotoUrl: photoLink('coverPhotoUrl'),
         coverPhotoCredit: txt(formData, 'coverPhotoCredit'),
@@ -56,6 +55,13 @@ export async function savePast(id: string | null, formData: FormData) {
         notes: txt(formData, 'notes'),
       },
       formData.getAll('attendee').map(String),
+      // Day hikes come as numbered rows; a row with no name is left out.
+      Array.from({ length: DAY_HIKE_ROWS }, (_, i) => ({
+        name: txt(formData, `dayHike${i}Name`) ?? '',
+        miles: num(formData, `dayHike${i}Miles`),
+        gainFt: whole(`dayHike${i}GainFt`),
+        highPointFt: whole(`dayHike${i}HighPointFt`),
+      })).filter((h) => h.name),
     )
     await audit(admin.id, id ? 'history.update' : 'history.add', { pastTripId: tripId })
     revalidatePath('/history')

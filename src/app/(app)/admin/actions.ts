@@ -9,6 +9,7 @@ import { adminOrThrow } from '@/server/session'
 import { attempt } from '@/server/result'
 import {
   addBlackouts,
+  blackoutsFor,
   addDateOption,
   archiveTrip,
   chooseSite,
@@ -19,6 +20,8 @@ import {
   listBlackouts,
   removeBlackout,
   removeDateOption,
+  setBlackoutYearly,
+  setWorldCupFinal,
   reopenTrip,
   setStage,
   updateLogistics,
@@ -145,7 +148,8 @@ export async function addDateOptionByHand(formData: FormData) {
     const range = { startDate, endDate }
     await addDateOption(admin.id, t.id, range)
     all()
-    const touching = (await listBlackouts()).filter((b) => overlaps(range, b))
+    const years = [...new Set([startDate, endDate].map((d) => Number(d.slice(0, 4))))]
+    const touching = (await Promise.all(years.map(blackoutsFor))).flat().filter((b) => overlaps(range, b))
     const describe = (b: (typeof touching)[number]) => `${rangeLabel(b)}${b.note ? ` (${b.note})` : ''}`
     const ruledOut = touching.filter((b) => b.blocking)
     const noted = touching.filter((b) => !b.blocking)
@@ -216,18 +220,48 @@ export async function addBlackout(formData: FormData) {
     const range = checkBlackout({ startDate: String(formData.get('startDate') ?? ''), endDate: txt(formData, 'endDate'), note: txt(formData, 'note') })
     // The form sends blocking=no for a date to note without ruling anything out.
     const blocking = formData.get('blocking') !== 'no'
+    const yearly = formData.get('yearly') === 'yes'
+    if (yearly && range.startDate.slice(0, 4) !== range.endDate.slice(0, 4)) throw new Error('A date that repeats every year must start and stop in the same year.')
     const existing = await listBlackouts()
     if (existing.some((b) => b.startDate === range.startDate && b.endDate === range.endDate && (b.note ?? '') === (range.note ?? ''))) {
       throw new Error(`${rangeLabel(range)} is already on the list.`)
     }
-    await addBlackouts(admin.id, [{ ...range, blocking }])
+    await addBlackouts(admin.id, [{ ...range, blocking, yearly }])
     all()
     const days = daysInRange(range.startDate, range.endDate)
-    const when = `${rangeLabel(range)}, ${range.startDate.slice(0, 4)} (${days} ${days === 1 ? 'day' : 'days'})`
+    const when = `${rangeLabel(range)}, ${yearly ? 'every year' : range.startDate.slice(0, 4)} (${days} ${days === 1 ? 'day' : 'days'})`
     if (!blocking) return `Noted ${when} as not a blocker. No date options are ruled out; voters see the note on any window that touches it.`
     const added = `Added ${when}.`
     const t = await getActiveTrip()
     return t ? `${added} ${await blackoutEffect(t, admin.id, [range])}` : added
+  })
+}
+
+export async function repeatBlackout(id: string, yearly: boolean) {
+  return attempt(async () => {
+    const admin = await adminOrThrow()
+    await setBlackoutYearly(admin.id, id, yearly)
+    all()
+  })
+}
+
+/** Set, correct or clear the weekend of the World Cup final for the trip's year. */
+export async function saveWorldCupFinal(formData: FormData) {
+  return attempt(async () => {
+    const admin = await adminOrThrow()
+    const t = await trip()
+    const startDate = isoDate(txt(formData, 'startDate'))
+    const endDate = isoDate(txt(formData, 'endDate')) ?? startDate
+    if (!startDate) {
+      await setWorldCupFinal(admin.id, t.year, null)
+      all()
+      return 'Cleared. The Dates page shows a general World Cup warning until the weekend is set.'
+    }
+    const range = checkBlackout({ startDate, endDate })
+    if (daysInRange(range.startDate, range.endDate) > 7) throw new Error('That is more than a week. Enter the weekend of the final.')
+    await setWorldCupFinal(admin.id, t.year, { startDate: range.startDate, endDate: range.endDate })
+    all()
+    return `Set to ${rangeLabel(range)}, ${range.startDate.slice(0, 4)}. ${await blackoutEffect(t, admin.id, [range])}`
   })
 }
 

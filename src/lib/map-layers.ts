@@ -6,12 +6,18 @@
 export type LayerGroup = 'Fire' | 'Conditions' | 'Boundaries'
 
 export type LayerDef =
-  | { id: string; group: LayerGroup; label: string; hint: string; defaultOn: boolean; kind: 'feature'; url: string; where?: string; color: string; popup: (p: Record<string, unknown>) => string; minZoom?: number }
-  | { id: string; group: LayerGroup; label: string; hint: string; defaultOn: boolean; kind: 'dynamic'; url: string; layers?: number[]; opacity: number; minZoom?: number }
+  | { id: string; group: LayerGroup; label: string; hint: string; defaultOn: boolean; kind: 'feature'; url: string; where?: string; color: string; outline?: string; weight?: number; fillOpacity?: number; popup: (p: Record<string, unknown>) => string; minZoom?: number }
+  | { id: string; group: LayerGroup; label: string; hint: string; defaultOn: boolean; kind: 'dynamic'; url: string; layers?: number[]; opacity: number; minZoom?: number; /** Redraw the server's layers in this color instead of the server's own. */ color?: string }
   | { id: string; group: LayerGroup; label: string; hint: string; defaultOn: boolean; kind: 'smoke' }
 
 const thisYear = new Date().getFullYear()
 export const RECENT_BURN_YEARS = 5
+
+/**
+ * The three fire layers, each in its own color so they can be told apart when all are on:
+ * burning now is the heaviest, recent burns are crimson, older burn boundaries are orange.
+ */
+export const FIRE_COLORS = { active: '#ff3b1f', activeOutline: '#3b0a0a', recent: '#dc2626', older: '#f97316' } as const
 
 const fmtAcres = (v: unknown) => (typeof v === 'number' ? `${Math.round(v).toLocaleString()} acres` : '')
 
@@ -30,7 +36,10 @@ export const MAP_LAYERS: LayerDef[] = [
     defaultOn: true,
     kind: 'feature',
     url: 'https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters_Current/FeatureServer/0',
-    color: '#d7301f',
+    color: FIRE_COLORS.active,
+    outline: FIRE_COLORS.activeOutline,
+    weight: 2.5,
+    fillOpacity: 0.45,
     popup: (p) => `<b>${p.poly_IncidentName ?? 'Fire'}</b><br>${fmtAcres(p.poly_GISAcres)}`,
   },
   {
@@ -42,19 +51,22 @@ export const MAP_LAYERS: LayerDef[] = [
     kind: 'feature',
     url: 'https://services1.arcgis.com/jUJYIo9tSA7EHvfZ/arcgis/rest/services/California_Fire_Perimeters_last_5_years_View/FeatureServer/0',
     where: `YEAR_ >= ${thisYear - RECENT_BURN_YEARS}`,
-    color: '#b5502b',
+    color: FIRE_COLORS.recent,
+    fillOpacity: 0.28,
     popup: (p) => `<b>${p.FIRE_NAME ?? 'Fire'} (${p.YEAR_ ?? '?'})</b><br>${fmtAcres(p.GIS_ACRES)}`,
   },
   {
     id: 'burn-severity',
     group: 'Fire',
     label: 'Burned areas, 2016 on',
-    hint: 'Large-fire burn boundaries by year (MTBS, latest 2024)',
+    hint: 'Large-fire burn boundaries by year (MTBS, latest 2025)',
     defaultOn: false,
     kind: 'dynamic',
     url: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_MTBS_01/MapServer',
-    layers: [82, 80, 79, 77, 75, 73, 71, 69, 67],
-    opacity: 0.6,
+    // One layer per year, 2025 back to 2016. The server draws them in green; we ask for orange.
+    layers: [84, 82, 80, 79, 77, 75, 73, 71, 69, 67],
+    opacity: 0.9,
+    color: FIRE_COLORS.older,
   },
   {
     id: 'smoke',
@@ -133,3 +145,22 @@ export const MAP_LAYERS: LayerDef[] = [
 export const LAYER_GROUPS: LayerGroup[] = ['Fire', 'Conditions', 'Boundaries']
 
 export const SMOKE_COLORS = { Light: '#b9b9b9', Medium: '#8a8a8a', Heavy: '#555555' } as const
+
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+
+/**
+ * ArcGIS "dynamic layers" request that redraws each listed layer as a polygon in `color`:
+ * a solid outline with a light fill of the same color.
+ */
+export function recolored(layers: number[], color: string): string {
+  const [r, g, b] = rgb(color)
+  const symbol = { type: 'esriSFS', style: 'esriSFSSolid', color: [r, g, b, 56], outline: { type: 'esriSLS', style: 'esriSLSSolid', color: [r, g, b, 255], width: 1.5 } }
+  return JSON.stringify(layers.map((id) => ({ id, source: { type: 'mapLayer', mapLayerId: id }, drawingInfo: { renderer: { type: 'simple', symbol } } })))
+}
+
+/** The color a layer is drawn in, for its swatch in the layer list; null when the server picks the colors. */
+export function swatch(def: LayerDef): { fill: string; outline: string } | null {
+  if (def.kind === 'feature') return { fill: def.color, outline: def.outline ?? def.color }
+  if (def.kind === 'dynamic' && def.color) return { fill: def.color, outline: def.color }
+  return null
+}

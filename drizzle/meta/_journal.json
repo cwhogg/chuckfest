@@ -43,6 +43,13 @@
       "when": 1796754501217,
       "tag": "0005_past_trip_details",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796787036794,
+      "tag": "0006_scores_and_yearly_dates",
+      "breakpoints": true
     }
   ]
 }

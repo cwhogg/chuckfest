@@ -10,6 +10,7 @@ import {
   members,
   pastTripAttendees,
   pastTrips,
+  settings,
   sites,
   siteVotes,
   tripBackupSites,
@@ -20,6 +21,8 @@ import {
   type TripLogistics,
 } from '@/db/schema'
 import { generateWindows, rankWindows } from '@/lib/dates'
+import { inYear } from '@/lib/blackouts'
+import { KNOWN_FINALS, WORLD_CUP_NOTE, isWorldCupYear, worldCupSettingKey, type FinalWeekend } from '@/lib/world-cup'
 
 export type Trip = typeof tripYears.$inferSelect
 
@@ -75,17 +78,56 @@ export async function updateLogistics(actorId: string, tripId: string, logistics
 // Blackout dates
 // ---------------------------------------------------------------------------
 
+/** Every date to avoid, as stored. For the dates that apply to one trip, use `blackoutsFor`. */
 export async function listBlackouts() {
   return db.select().from(blackoutDates).orderBy(asc(blackoutDates.startDate))
 }
 
-export async function addBlackouts(actorId: string, ranges: { startDate: string; endDate: string; note?: string | null; blocking?: boolean }[]) {
+/** The weekend of the World Cup final in a World Cup year, when it is known; null otherwise. */
+export async function getWorldCupFinal(year: number): Promise<FinalWeekend | null> {
+  if (!isWorldCupYear(year)) return null
+  const [row] = await db.select().from(settings).where(eq(settings.key, worldCupSettingKey(year)))
+  const set = row?.value as Partial<FinalWeekend> | undefined
+  if (set?.startDate && set?.endDate) return { startDate: set.startDate, endDate: set.endDate }
+  return KNOWN_FINALS[year] ?? null
+}
+
+export async function setWorldCupFinal(actorId: string, year: number, weekend: FinalWeekend | null) {
+  if (!isWorldCupYear(year)) throw new Error(`${year} is not a World Cup year`)
+  const key = worldCupSettingKey(year)
+  if (!weekend) await db.delete(settings).where(eq(settings.key, key))
+  else await db.insert(settings).values({ key, value: weekend }).onConflictDoUpdate({ target: settings.key, set: { value: weekend } })
+  await audit(actorId, 'dates.world_cup', { year, ...(weekend ?? { cleared: true }) })
+}
+
+/**
+ * The dates to avoid in one year: yearly dates moved to that year, one-off dates in it, and
+ * the World Cup final weekend in a World Cup year (as a blocker).
+ */
+export async function blackoutsFor(year: number) {
+  const [rows, final] = await Promise.all([listBlackouts(), getWorldCupFinal(year)])
+  const dated = inYear(rows, year)
+  if (!final) return dated
+  const worldCup = { id: 'world-cup', ...final, note: WORLD_CUP_NOTE, blocking: true, yearly: false, createdAt: new Date(0) }
+  return [...dated, worldCup].sort((a, b) => a.startDate.localeCompare(b.startDate))
+}
+
+export async function addBlackouts(
+  actorId: string,
+  ranges: { startDate: string; endDate: string; note?: string | null; blocking?: boolean; yearly?: boolean }[],
+) {
   const clean = ranges
     .filter((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.startDate) && /^\d{4}-\d{2}-\d{2}$/.test(r.endDate))
     .map((r) => (r.startDate <= r.endDate ? r : { ...r, startDate: r.endDate, endDate: r.startDate }))
-  if (clean.length) await db.insert(blackoutDates).values(clean.map((r) => ({ ...r, note: r.note ?? null, blocking: r.blocking ?? true })))
+  if (clean.length) await db.insert(blackoutDates).values(clean.map((r) => ({ ...r, note: r.note ?? null, blocking: r.blocking ?? true, yearly: r.yearly ?? false })))
   await audit(actorId, 'blackouts.add', { count: clean.length })
   return clean.length
+}
+
+/** Make a date to avoid repeat every year, or apply to its own year only. */
+export async function setBlackoutYearly(actorId: string, id: string, yearly: boolean) {
+  await db.update(blackoutDates).set({ yearly }).where(eq(blackoutDates.id, id))
+  await audit(actorId, 'blackouts.yearly', { id, yearly })
 }
 
 export async function removeBlackout(actorId: string, id: string) {
@@ -103,7 +145,8 @@ export async function generateDateOptions(
   opts: { from: string; to: string; startWeekday: number; nights: number },
 ) {
   // Dates marked "not a blocker" are shown to voters but do not rule a window out.
-  const blackouts = (await listBlackouts()).filter((b) => b.blocking)
+  const years = [...new Set([opts.from, opts.to].map((d) => Number(d.slice(0, 4))))]
+  const blackouts = (await Promise.all(years.map(blackoutsFor))).flat().filter((b) => b.blocking)
   const windows = generateWindows(opts, blackouts)
   // Nobody's answers are thrown away needlessly: an option that is still in the new set stays
   // exactly as it is, answers included. Only options that drop out are removed, and the

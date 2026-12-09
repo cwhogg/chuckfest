@@ -1,5 +1,6 @@
+import { DateFlags } from '@/components/date-flags'
 import Link from 'next/link'
-import { rangeLabel, shortDate } from '@/lib/dates'
+import { shortDate } from '@/lib/dates'
 import type { getDatePrompt } from '@/server/dashboard'
 import { DateChoice } from './dates/date-row'
 
@@ -56,11 +57,7 @@ export function DatePrompt({ prompt, year }: { prompt: Prompt; year: number }) {
                 )}
               </p>
             </div>
-            {o.notes.length > 0 && (
-              <p className="mb-2 rounded-md bg-gold-soft px-2.5 py-1.5 text-sm text-bark">
-                Heads up, not a blocker: {o.notes.map((b) => `${rangeLabel(b)}${b.note ? ` (${b.note})` : ''}`).join('; ')}
-              </p>
-            )}
+            <DateFlags conflicts={o.conflicts} notes={o.notes} />
             <DateChoice optionId={o.id} mine={o.mine} />
           </li>
         ))}

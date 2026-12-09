@@ -1,3 +1,5 @@
+import { DifficultyBadge } from '@/components/difficulty-badge'
+import { siteDifficulty } from '@/lib/shenandoah'
 import Link from 'next/link'
 import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
@@ -68,12 +70,14 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
   const myVoteCount = votes.filter((v) => v.memberId === member.id).length
   const opens = trip?.startDate ? permitOpensAt(site, trip.startDate) : null
   const closures = closurePage(site.area)
+  const score = siteDifficulty(site)
   const stats = [
     ['Distance', site.distanceMiles != null ? `${site.distanceMiles} mi one way` : null],
     ['Elevation gain', site.elevationGainFt != null ? `${site.elevationGainFt.toLocaleString()} ft` : null],
     ['Camp elevation', site.campElevationFt != null ? `${site.campElevationFt.toLocaleString()} ft` : null],
     ['High point', site.peakElevationFt != null ? `${site.peakElevationFt.toLocaleString()} ft` : null],
-    ['Difficulty', site.difficulty],
+    // The typed label is shown only when there are no miles and gain to score.
+    ['Difficulty', score ? null : site.difficulty],
   ].filter((s): s is [string, string] => !!s[1])
   const scores = [
     ['Scenery', site.sceneryScore, 35],
@@ -130,6 +134,14 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
                   <dd className="font-semibold capitalize text-ink">{v}</dd>
                 </div>
               ))}
+              {score && (
+                <div className="rounded-lg border border-line bg-card px-3 py-2">
+                  <dt className="text-xs text-muted">Difficulty</dt>
+                  <dd className="mt-0.5">
+                    <DifficultyBadge value={score} />
+                  </dd>
+                </div>
+              )}
             </dl>
           )}
 
