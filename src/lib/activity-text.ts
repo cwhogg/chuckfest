@@ -34,6 +34,8 @@ export function describeAction(action: string, details: Details, names: { member
     }
     case 'dates.answer':
       return `Answered ${ANSWER[str(details.status)] ?? str(details.status)} for ${range(details)}`
+    case 'dates.note':
+      return details.cleared ? `Removed their note on ${range(details)}` : `Added a note on ${range(details)}: "${str(details.text)}"`
     case 'dates.clear_answers':
       return `Cleared their date answers (${Number(details.count) || 0}), to answer again`
     case 'sites.vote':
@@ -80,6 +82,8 @@ export function describeAction(action: string, details: Details, names: { member
       return `Shared the GPX file ${str(details.name)} on the map (${plural(num(details.tracks), 'track')}, ${plural(num(details.waypoints), 'waypoint')})`
     case 'map.track_remove':
       return `Removed the GPX file ${str(details.name)} from the map`
+    case 'blackouts.edit':
+      return `Reworded the reason for the date to avoid on ${range(details)}`
     case 'blackouts.yearly':
       return details.yearly ? 'Set a date to avoid to repeat every year' : 'Set a date to avoid to apply to one year only'
     case 'dates.world_cup':

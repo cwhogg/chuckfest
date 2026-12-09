@@ -33,7 +33,7 @@ import {
   removeDateOptionByHand,
 } from '@/app/(app)/admin/actions'
 import { STAGE_GUIDE, stageChangeNote } from '@/lib/stage-guide'
-import { lockDateOption, respondToDate, unlockTripDates } from '@/app/(app)/dates/actions'
+import { lockDateOption, noteOnDate, respondToDate, unlockTripDates } from '@/app/(app)/dates/actions'
 
 const form = (fields: Record<string, string>) => {
   const f = new FormData()
@@ -439,5 +439,59 @@ describe('dates to avoid that repeat, and the World Cup', () => {
       ['2027-06-02', [], ['Rufus: Birthday']],
       ['2027-07-28', ['Jason: Birthday - kid'], []],
     ])
+  })
+})
+
+describe('a note on an answer', () => {
+  let optionId: string
+  beforeEach(async () => {
+    await makeDateOptions(form(DEFAULTS))
+    optionId = (await getDatePoll(tripId, admin.id)).options[0].id
+  })
+  const option = async (who: Who) => (await getDatePoll(tripId, who.id)).options[0]
+
+  it('goes with an answer, so there must be one first', async () => {
+    as(ann)
+    expect(await noteOnDate(optionId, 'Could work')).toEqual({ ok: false, error: 'Pick Yes, Maybe or No first, then add your note.' })
+    await respondToDate(optionId, 'yes')
+    expect(await noteOnDate(optionId, "  Yes, but I'd arrive   Thursday ")).toEqual({ ok: true, data: "Yes, but I'd arrive Thursday" })
+    expect(await option(ann)).toMatchObject({ mine: 'yes', myNote: "Yes, but I'd arrive Thursday" })
+  })
+
+  it('is shown to everyone with the name and the answer, and stays when the answer changes', async () => {
+    as(ann)
+    await respondToDate(optionId, 'yes')
+    await noteOnDate(optionId, 'Kid has a tournament that Saturday')
+    await respondToDate(optionId, 'maybe')
+    as(bob)
+    const seen = await option(bob)
+    expect(seen.myNote).toBeNull()
+    expect(seen.notes).toEqual([{ memberId: ann.id, name: 'Ann', status: 'maybe', note: 'Kid has a tournament that Saturday' }])
+    // The answer counts are unchanged by a note.
+    expect([seen.yes, seen.maybe, seen.no]).toEqual([0, 1, 0])
+  })
+
+  it('can be changed and removed, is cut at 200 characters, and is written to the permanent record', async () => {
+    as(ann)
+    await respondToDate(optionId, 'no')
+    expect((await noteOnDate(optionId, 'x'.repeat(300))).ok && (await option(ann)).myNote).toHaveLength(200)
+    await noteOnDate(optionId, 'Family wedding')
+    expect((await option(ann)).myNote).toBe('Family wedding')
+    const [entry] = await db.select().from(auditLog).where(eq(auditLog.action, 'dates.note')).orderBy(desc(auditLog.createdAt)).limit(1)
+    expect(entry.details).toMatchObject({ startDate: '2027-06-02', endDate: '2027-06-06', text: 'Family wedding' })
+    expect(await noteOnDate(optionId, '   ')).toEqual({ ok: true, data: null })
+    expect((await option(ann)).myNote).toBeNull()
+    expect((await option(ann)).notes).toEqual([])
+  })
+
+  it('cannot be added once the dates are locked, or by someone who is not signed in', async () => {
+    as(ann)
+    await respondToDate(optionId, 'yes')
+    as(admin)
+    await lockDateOption(optionId)
+    as(ann)
+    expect(await noteOnDate(optionId, 'Too late')).toEqual({ ok: false, error: 'Dates are already locked' })
+    as(null)
+    expect(await noteOnDate(optionId, 'Hello')).toEqual({ ok: false, error: 'Not signed in' })
   })
 })

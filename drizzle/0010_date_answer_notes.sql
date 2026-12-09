@@ -1,0 +1,1 @@
+ALTER TABLE "date_responses" ADD COLUMN "note" text;

@@ -84,6 +84,7 @@ export async function getDatePrompt(trip: Trip, memberId: string) {
     yes: o.yes,
     maybe: o.maybe,
     mine: o.mine,
+    myNote: o.myNote,
     notes: notes.filter((b) => overlaps(o, b)).map((b) => ({ startDate: b.startDate, endDate: b.endDate, note: b.note })),
     // An option an admin added by hand can touch a date to avoid; voters are told which.
     conflicts: blockers.filter((b) => overlaps(o, b)).map((b) => ({ startDate: b.startDate, endDate: b.endDate, note: b.note })),

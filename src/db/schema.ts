@@ -242,6 +242,8 @@ export const dateResponses = pgTable(
       .notNull()
       .references(() => dateOptions.id, { onDelete: 'cascade' }),
     status: text('status', { enum: DATE_RESPONSES }).notNull(),
+    /** Context for the answer, in the member's words: "Yes, but I'd arrive a day late". Everyone can read it. */
+    note: text('note'),
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.memberId, t.dateOptionId] })],

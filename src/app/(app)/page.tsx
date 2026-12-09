@@ -6,9 +6,12 @@ import { getSite } from '@/server/sites'
 import { getPermitPlan } from '@/server/permits'
 import { getDatePrompt, getTodos } from '@/server/dashboard'
 import { DatePrompt } from './date-prompt'
+import { AttendanceBoard } from '@/components/attendance-board'
 import { StageTracker } from '@/components/stage-tracker'
 import { ButtonLink, Card, Empty } from '@/components/ui'
 import { rangeLabel } from '@/lib/dates'
+
+const ANSWERS = { in: "you're in", maybe: 'maybe', out: "you're out" } as const
 
 export default async function HomePage() {
   const member = await requireMember()
@@ -44,8 +47,7 @@ export default async function HomePage() {
   // While this member still has dates to pick, that is the page: the picker leads and everything else waits below.
   const pickingDates = prompt && !prompt.done
   const todos = pickingDates ? allTodos.filter((t) => t.key !== 'dates') : allTodos
-  const inCount = people.filter((p) => p.status === 'in').length
-  const maybeCount = people.filter((p) => p.status === 'maybe').length
+  const myAnswer = people.find((p) => p.id === member.id)?.status ?? null
 
   return (
     <div className="space-y-5">
@@ -98,7 +100,19 @@ export default async function HomePage() {
         )}
       </section>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <section aria-labelledby="going-heading">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 id="going-heading" className="flex items-center gap-2 text-lg font-semibold">
+            <Users size={18} /> Who&apos;s going
+          </h2>
+          <Link href="/trip#going" className="text-sm font-semibold text-lake">
+            {myAnswer ? `You said ${ANSWERS[myAnswer]}. Change it` : "Say whether you're going"}
+          </Link>
+        </div>
+        <AttendanceBoard people={people} />
+      </section>
+
+      <div className="grid gap-3 sm:grid-cols-3">
         <Card>
           <h3 className="flex items-center gap-2 text-base font-semibold">
             <CalendarCheck size={18} /> Dates
@@ -142,17 +156,6 @@ export default async function HomePage() {
           </Link>
         </Card>
 
-        <Card>
-          <h3 className="flex items-center gap-2 text-base font-semibold">
-            <Users size={18} /> Who&apos;s in
-          </h3>
-          <p className="mt-1 text-lg font-semibold text-ink">
-            {inCount} in{maybeCount ? `, ${maybeCount} maybe` : ''}
-          </p>
-          <Link href="/trip" className="mt-2 inline-block text-sm font-semibold text-lake">
-            Trip details
-          </Link>
-        </Card>
       </div>
 
       {member.role === 'admin' && (

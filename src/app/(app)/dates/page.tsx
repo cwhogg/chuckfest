@@ -83,7 +83,7 @@ export default async function DatesPage() {
                   </>
                 ) : (
                   <>
-                    You&apos;ve answered {answered} of {poll.options.length}. Each answer saves as soon as you tap it; there is no save button.
+                    You&apos;ve answered {answered} of {poll.options.length}. Each answer saves as soon as you tap it. You can add a note to any answer.
                   </>
                 )}
               </p>
@@ -99,12 +99,23 @@ export default async function DatesPage() {
                       </p>
                     </div>
                     <DateFlags conflicts={conflictsOn(o)} notes={notesOn(o)} />
-                    <DateChoice optionId={o.id} mine={o.mine} disabled={!!locked} />
+                    <DateChoice optionId={o.id} mine={o.mine} note={o.myNote} disabled={!!locked} />
                     {(o.yesNames.length > 0 || o.maybeNames.length > 0) && (
                       <p className="mt-2 text-xs text-muted">
                         {o.yesNames.length > 0 && <>Yes: {o.yesNames.join(', ')}. </>}
                         {o.maybeNames.length > 0 && <>Maybe: {o.maybeNames.join(', ')}.</>}
                       </p>
+                    )}
+                    {o.notes.some((n) => n.memberId !== member.id) && (
+                      <ul className="mt-2 space-y-1 border-t border-line pt-2 text-sm">
+                        {o.notes
+                          .filter((n) => n.memberId !== member.id)
+                          .map((n) => (
+                            <li key={n.memberId}>
+                              <span className="font-semibold text-ink">{n.name}</span> <span className="text-muted">({n.status}):</span> {n.note}
+                            </li>
+                          ))}
+                      </ul>
                     )}
                     {isAdmin && !locked && (
                       <div className="mt-2">
