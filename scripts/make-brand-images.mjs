@@ -2,8 +2,8 @@
 // The preview image is a night camp scene: a lit tent among pines under the wordmark. It is written
 // to <outDir>/landing-og.jpg, then stored with `npx tsx scripts/upload-media.ts landing-og <file>`
 // (bump the ?v= on PREVIEW_IMAGE in src/app/layout.tsx so link previews pick up the new one).
-// Needs three font files in <fontsDir>: national-park-latin-800-normal.ttf, public-sans-latin-500-normal.ttf,
-// public-sans-latin-600-normal.ttf (from https://cdn.jsdelivr.net/fontsource/fonts/<family>@latest/<file>).
+// Needs three font files in <fontsDir>: public-sans-latin-500-normal.ttf, public-sans-latin-600-normal.ttf,
+// public-sans-latin-800-normal.ttf (from https://cdn.jsdelivr.net/fontsource/fonts/<family>@latest/<file>).
 //   node scripts/make-brand-images.mjs . <fontsDir> <outDir>
 import fs from 'node:fs'
 import path from 'node:path'
@@ -105,16 +105,16 @@ const el = (type, style, children) => ({ type, props: { style, children } })
 const text = new ImageResponse(
   el('div', { display: 'flex', flexDirection: 'column', width: '100%', height: '100%', padding: '92px 0 0 84px' }, [
     el('div', { fontFamily: 'Public Sans', fontWeight: 600, fontSize: 26, color: '#f2b01e' }, 'Est. 2020 in the Sierra Nevada'),
-    el('div', { fontFamily: 'National Park', fontWeight: 800, fontSize: 150, lineHeight: 1, letterSpacing: '-0.025em', color: '#fdfdfb', marginTop: 10 }, 'Chuckfest'),
+    el('div', { fontFamily: 'Public Sans', fontWeight: 800, fontSize: 150, lineHeight: 1, letterSpacing: '-0.035em', color: '#fdfdfb', marginTop: 10 }, 'Chuckfest'),
     el('div', { fontFamily: 'Public Sans', fontWeight: 500, fontSize: 38, color: '#d9ddd6', marginTop: 18 }, 'The annual backpacking trip'),
   ]),
   {
     width: W,
     height: H,
     fonts: [
-      { name: 'National Park', data: font('national-park-latin-800-normal.ttf'), weight: 800, style: 'normal' },
       { name: 'Public Sans', data: font('public-sans-latin-500-normal.ttf'), weight: 500, style: 'normal' },
       { name: 'Public Sans', data: font('public-sans-latin-600-normal.ttf'), weight: 600, style: 'normal' },
+      { name: 'Public Sans', data: font('public-sans-latin-800-normal.ttf'), weight: 800, style: 'normal' },
     ],
   },
 )

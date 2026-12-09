@@ -7,7 +7,7 @@ import { siteOrigin } from '@/lib/site-url'
 const body = Public_Sans({ variable: '--font-public-sans', subsets: ['latin'] })
 
 const PREVIEW_IMAGE = {
-  url: '/media/landing-og?v=3',
+  url: '/media/landing-og?v=4',
   width: 1200,
   height: 630,
   alt: 'Chuckfest, the annual backpacking trip: a lit tent among pines under a crescent moon and a Sierra ridge at night.',
