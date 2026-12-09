@@ -147,7 +147,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
                 'Sign in to Chuckfest'
               )}
             </h1>
-            <p className="mt-5 max-w-md text-lg leading-relaxed text-card/75">Enter your email and we&apos;ll send you a link. No password to remember.</p>
+            <p className="mt-5 max-w-md text-lg leading-relaxed text-card/75">Enter your email and we&apos;ll send you a link. No password to remember, and you stay signed in on this device.</p>
             {error && (
               <p className="mt-5 max-w-md rounded-lg bg-ember-soft px-4 py-3 text-[15px] font-medium text-ember">
                 {error === 'link'
@@ -179,7 +179,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
       <main>
         <section aria-labelledby="why-heading" className={cn(shell, 'grid gap-x-16 gap-y-8 py-20 sm:py-28 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-end')}>
           <h2 id="why-heading" className="text-[clamp(3rem,9vw,6.5rem)] font-extrabold leading-[0.92] tracking-[-0.03em]">
-            We count laughs, not grams.
+            Overpacked on purpose.
           </h2>
           <div className="max-w-[34rem] space-y-5 text-lg leading-[1.65] text-ink/85 lg:pb-3">
             <p>
@@ -190,7 +190,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
               The days are for swimming, summits and doing nothing at all. The nights are for a real dinner, a card table, a string of lights and the same old
               stories, which get better every year.
             </p>
-            <p className="font-semibold text-ink">Comfort isn&apos;t the enemy of adventure. It&apos;s what keeps everyone at the table long after dark.</p>
+            <p className="font-semibold text-ink">The extra weight earns its keep. It&apos;s why everyone is still at the table long after dark.</p>
           </div>
         </section>
 

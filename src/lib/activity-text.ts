@@ -28,6 +28,8 @@ export function describeAction(action: string, details: Details, names: { member
     }
     case 'dates.answer':
       return `Answered ${ANSWER[str(details.status)] ?? str(details.status)} for ${range(details)}`
+    case 'dates.clear_answers':
+      return `Cleared their date answers (${Number(details.count) || 0}), to answer again`
     case 'sites.vote':
       return details.voted === false ? `Took back their vote for ${site ?? 'a site'}` : `Voted for ${site ?? 'a site'}`
     case 'trip.attendance':
