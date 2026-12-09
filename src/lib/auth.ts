@@ -14,8 +14,7 @@ import { verifyEmailLink } from '@/server/links'
 import { magicLinkEmail } from '@/emails/magic-link'
 import { safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
 import { deviceLabel } from '@/lib/device'
-
-const NINETY_DAYS = 60 * 60 * 24 * 90
+import { SESSION_LIFETIME } from '@/lib/session-life'
 
 /**
  * Personal links: each member has a long-lived link (/api/auth/personal-link?token=…)
@@ -73,7 +72,8 @@ export const auth = betterAuth({
     provider: 'pg',
     schema: { user: members, session: sessions, account: accounts, verification: verifications },
   }),
-  session: { expiresIn: NINETY_DAYS, updateAge: 60 * 60 * 24 },
+  // People stay signed in: see src/lib/session-life.ts for how the session is kept alive.
+  session: { expiresIn: SESSION_LIFETIME, updateAge: 60 * 60 * 24 },
   databaseHooks: {
     session: {
       create: {
