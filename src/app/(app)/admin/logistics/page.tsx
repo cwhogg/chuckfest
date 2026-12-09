@@ -1,10 +1,9 @@
 import { requireAdmin } from '@/server/session'
 import { getActiveTrip } from '@/server/trips'
-import { listGear } from '@/server/logistics'
+import Link from 'next/link'
 import { Button, Card, Empty, Field, inputClass } from '@/components/ui'
-import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
-import { addDefaultGear, deleteGear, saveLogistics } from '../actions'
+import { saveLogistics } from '../actions'
 
 export const metadata = { title: 'Admin · Logistics' }
 
@@ -21,7 +20,6 @@ export default async function AdminLogisticsPage() {
   await requireAdmin()
   const trip = await getActiveTrip()
   if (!trip) return <Empty>Start a trip first.</Empty>
-  const gear = await listGear(trip.id)
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -44,28 +42,28 @@ export default async function AdminLogisticsPage() {
       </Card>
 
       <Card>
-        <h2 className="text-lg font-semibold">Gear list</h2>
-        {gear.length ? (
-          <ul className="mt-2 divide-y divide-line">
-            {gear.map((g) => (
-              <li key={g.id} className="flex items-center justify-between py-1.5 text-sm">
-                <span>
-                  {g.name} <span className="text-muted">· {g.claims.map((c) => c.name).join(', ') || 'unclaimed'}</span>
-                </span>
-                <ActionButton action={deleteGear.bind(null, g.id)} variant="quiet" size="sm" confirm="Remove this item?">
-                  Remove
-                </ActionButton>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="mt-2">
-            <ActionButton action={addDefaultGear} size="sm">
-              Add the standard group gear list
-            </ActionButton>
-          </div>
-        )}
-        <p className="mt-2 text-sm text-muted">Members can add items from the Trip page.</p>
+        <h2 className="text-lg font-semibold">Gear, food and dose</h2>
+        <p className="text-sm text-muted">
+          These are set up where everyone uses them, on the Trip pages. As an admin you see the extra controls there: targets and categories, the dose
+          products, and editing on behalf of a member.
+        </p>
+        <ul className="mt-3 space-y-1 text-sm font-semibold">
+          <li>
+            <Link href="/trip/gear" className="text-lake">
+              Shared gear
+            </Link>
+          </li>
+          <li>
+            <Link href="/trip/food" className="text-lake">
+              Shared food
+            </Link>
+          </li>
+          <li>
+            <Link href="/trip/dose" className="text-lake">
+              Dose
+            </Link>
+          </li>
+        </ul>
       </Card>
     </div>
   )

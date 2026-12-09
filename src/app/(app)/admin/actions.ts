@@ -33,7 +33,6 @@ import { decisionLocked, type PollKind } from '@/emails/messages'
 import { listMembers } from '@/server/members'
 import { refreshPermitWindows } from '@/server/permits'
 import type { SendResult } from '@/server/notify'
-import { seedDefaultGear, removeGearItem } from '@/server/logistics'
 import { getSite } from '@/server/sites'
 import { overlaps, rangeLabel } from '@/lib/dates'
 import { stageChangeNote } from '@/lib/stage-guide'
@@ -333,18 +332,3 @@ export async function saveLogistics(formData: FormData) {
   })
 }
 
-export async function addDefaultGear() {
-  return attempt(async () => {
-    await adminOrThrow()
-    await seedDefaultGear((await trip()).id)
-    all()
-  })
-}
-
-export async function deleteGear(itemId: string) {
-  return attempt(async () => {
-    await adminOrThrow()
-    await removeGearItem((await trip()).id, itemId)
-    all()
-  })
-}

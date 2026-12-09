@@ -1,55 +1,7 @@
 import 'server-only'
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq } from 'drizzle-orm'
 import { db } from '@/db'
-import { gearClaims, gearItems, members, rideRiders, rides } from '@/db/schema'
-
-// ---------------------------------------------------------------------------
-// Shared gear
-// ---------------------------------------------------------------------------
-
-export const DEFAULT_GEAR = ['Stove + fuel', 'Water filter', 'Bear canister', 'Tent', 'First aid kit', 'Satellite messenger', 'Water purification tabs', 'Group cook pot']
-
-export async function listGear(tripId: string) {
-  const items = await db.select().from(gearItems).where(eq(gearItems.tripYearId, tripId)).orderBy(asc(gearItems.createdAt))
-  const claims = await db
-    .select({ gearItemId: gearClaims.gearItemId, memberId: gearClaims.memberId, quantity: gearClaims.quantity, name: members.name })
-    .from(gearClaims)
-    .innerJoin(members, eq(members.id, gearClaims.memberId))
-    .innerJoin(gearItems, eq(gearItems.id, gearClaims.gearItemId))
-    .where(eq(gearItems.tripYearId, tripId))
-  return items.map((item) => {
-    const itemClaims = claims.filter((c) => c.gearItemId === item.id)
-    const have = itemClaims.reduce((n, c) => n + c.quantity, 0)
-    return { ...item, claims: itemClaims, have, short: Math.max(0, item.quantityNeeded - have) }
-  })
-}
-
-export async function addGearItem(tripId: string, name: string, quantityNeeded = 1) {
-  const clean = name.trim().slice(0, 100)
-  if (!clean) throw new Error('Name the item')
-  await db.insert(gearItems).values({ tripYearId: tripId, name: clean, quantityNeeded: Math.max(1, Math.min(20, quantityNeeded)) })
-}
-
-export async function seedDefaultGear(tripId: string) {
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(gearItems).where(eq(gearItems.tripYearId, tripId))
-  if (n > 0) return
-  await db.insert(gearItems).values(DEFAULT_GEAR.map((name) => ({ tripYearId: tripId, name })))
-}
-
-export async function removeGearItem(tripId: string, itemId: string) {
-  await db.delete(gearItems).where(and(eq(gearItems.id, itemId), eq(gearItems.tripYearId, tripId)))
-}
-
-export async function setGearClaim(memberId: string, itemId: string, quantity: number) {
-  if (quantity <= 0) {
-    await db.delete(gearClaims).where(and(eq(gearClaims.gearItemId, itemId), eq(gearClaims.memberId, memberId)))
-    return
-  }
-  await db
-    .insert(gearClaims)
-    .values({ gearItemId: itemId, memberId, quantity })
-    .onConflictDoUpdate({ target: [gearClaims.gearItemId, gearClaims.memberId], set: { quantity } })
-}
+import { members, rideRiders, rides } from '@/db/schema'
 
 // ---------------------------------------------------------------------------
 // Rides

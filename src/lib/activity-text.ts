@@ -8,6 +8,12 @@ const num = (v: unknown) => (typeof v === 'number' ? v : 0)
 const range = (d: Details) => (str(d.startDate) && str(d.endDate) ? rangeLabel({ startDate: str(d.startDate), endDate: str(d.endDate) }) : str(d.startDate))
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
+/** ", for Alex Fisch" when an admin did something on a member's behalf. */
+const forWhom = (d: Details, names: { member?: (id: string) => string | undefined }) => {
+  const id = str(d.for)
+  return id ? `, for ${names.member?.(id) ?? 'another member'}` : ''
+}
+
 const ANSWER: Record<string, string> = { yes: 'Yes', maybe: 'Maybe', no: 'No' }
 const GOING: Record<string, string> = { in: "they're in", maybe: 'maybe', out: "they're out" }
 
@@ -50,6 +56,26 @@ export function describeAction(action: string, details: Details, names: { member
       return 'Updated the trip logistics'
     case 'blackouts.add':
       return `Added ${plural(num(details.count) || 1, 'blackout date entry').replace('entrys', 'entries')}`
+    case 'supplies.add':
+      return `Added ${str(details.name)} to the shared ${str(details.kind) || 'gear'} list${forWhom(details, names)}`
+    case 'supplies.bring':
+      return `${Number(details.quantity) > 0 ? `Is bringing ${Number(details.quantity)} × ${str(details.name)}` : `Is no longer bringing ${str(details.name)}`}${forWhom(details, names)}`
+    case 'supplies.edit':
+      return `Edited ${str(details.name)} in their saved ${str(details.kind) || 'gear'}${forWhom(details, names)}`
+    case 'supplies.remove':
+      return `Removed ${str(details.name)} from their saved items${forWhom(details, names)}`
+    case 'supplies.category':
+      return `Changed the ${str(details.kind)} category ${str(details.name)}`
+    case 'supplies.need':
+      return 'Set how many of a shared item are needed'
+    case 'dose.set':
+      return `${details.cleared ? 'Cleared' : 'Updated'} ${details.for ? 'a dose plan' : 'their dose plan'}${forWhom(details, names)}`
+    case 'dose.product':
+      return `Saved the dose product ${str(details.name)}`
+    case 'dose.product_remove':
+      return `Removed the dose product ${str(details.name)}`
+    case 'dose.notes':
+      return 'Edited the dose notes'
     case 'blackouts.yearly':
       return details.yearly ? 'Set a date to avoid to repeat every year' : 'Set a date to avoid to apply to one year only'
     case 'dates.world_cup':

@@ -6,7 +6,7 @@ import { memberOrThrow } from '@/server/session'
 import { attempt } from '@/server/result'
 import { audit, getActiveTrip, setAttendance } from '@/server/trips'
 import { addComment } from '@/server/sites'
-import { addGearItem, cancelRide, offerRide, setGearClaim, setRiding } from '@/server/logistics'
+import { cancelRide, offerRide, setRiding } from '@/server/logistics'
 
 async function ctx() {
   const member = await memberOrThrow()
@@ -26,22 +26,6 @@ export async function setMyAttendance(status: Attendance) {
     const { member, trip } = await ctx()
     await setAttendance(member.id, trip.id, status)
     await audit(member.id, 'trip.attendance', { status })
-    done()
-  })
-}
-
-export async function claimGear(itemId: string, quantity: number) {
-  return attempt(async () => {
-    const { member } = await ctx()
-    await setGearClaim(member.id, itemId, Math.max(0, Math.min(10, Math.round(quantity))))
-    done()
-  })
-}
-
-export async function suggestGear(formData: FormData) {
-  return attempt(async () => {
-    const { trip } = await ctx()
-    await addGearItem(trip.id, String(formData.get('name') ?? ''), Number(formData.get('quantity') ?? 1) || 1)
     done()
   })
 }

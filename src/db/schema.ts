@@ -371,6 +371,8 @@ export const lotteryEntries = pgTable('lottery_entries', {
 // Group logistics
 // ---------------------------------------------------------------------------
 
+// gear_items and gear_claims are the first shared-gear list, replaced by the supply tables below.
+// Nothing reads them; they are dropped in the next migration.
 export const gearItems = pgTable('gear_items', {
   id: id(),
   tripYearId: text('trip_year_id')
@@ -394,6 +396,120 @@ export const gearClaims = pgTable(
     quantity: integer('quantity').notNull().default(1),
   },
   (t) => [primaryKey({ columns: [t.gearItemId, t.memberId] })],
+)
+
+/**
+ * Shared gear and shared food use one model. A category ("Stove", "Cheese") has a target for each
+ * trip. Each member keeps their own items (a gear closet, a pantry) from year to year, and marks
+ * which ones they are bringing on this year's trip.
+ */
+export const SUPPLY_KINDS = ['gear', 'food'] as const
+export type SupplyKind = (typeof SUPPLY_KINDS)[number]
+
+export const supplyCategories = pgTable(
+  'supply_categories',
+  {
+    id: id(),
+    kind: text('kind', { enum: SUPPLY_KINDS }).notNull(),
+    name: text('name').notNull(),
+    /** What is being counted, when it is not obvious: "blocks", "cans", "oz". */
+    unit: text('unit'),
+    position: integer('position').notNull().default(0),
+    archived: boolean('archived').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('supply_categories_kind_name_idx').on(t.kind, t.name)],
+)
+
+export const supplyNeeds = pgTable(
+  'supply_needs',
+  {
+    tripYearId: text('trip_year_id')
+      .notNull()
+      .references(() => tripYears.id, { onDelete: 'cascade' }),
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => supplyCategories.id, { onDelete: 'cascade' }),
+    needed: integer('needed'),
+    note: text('note'),
+  },
+  (t) => [primaryKey({ columns: [t.tripYearId, t.categoryId] })],
+)
+
+export const supplyItems = pgTable(
+  'supply_items',
+  {
+    id: id(),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => members.id, { onDelete: 'cascade' }),
+    categoryId: text('category_id')
+      .notNull()
+      .references(() => supplyCategories.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    defaultQuantity: integer('default_quantity').notNull().default(1),
+    notes: text('notes'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('supply_items_member_idx').on(t.memberId)],
+)
+
+export const supplyBringing = pgTable(
+  'supply_bringing',
+  {
+    tripYearId: text('trip_year_id')
+      .notNull()
+      .references(() => tripYears.id, { onDelete: 'cascade' }),
+    itemId: text('item_id')
+      .notNull()
+      .references(() => supplyItems.id, { onDelete: 'cascade' }),
+    quantity: integer('quantity').notNull().default(1),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.tripYearId, t.itemId] })],
+)
+
+// ---------------------------------------------------------------------------
+// Dose planner
+// ---------------------------------------------------------------------------
+
+/** A product or batch for one trip, with its tested strength per unit. */
+export const doseProducts = pgTable('dose_products', {
+  id: id(),
+  tripYearId: text('trip_year_id')
+    .notNull()
+    .references(() => tripYears.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  /** What an amount is counted in, as shown after the number: "g", "gummies". */
+  unit: text('unit').notNull().default('g'),
+  /** The smallest step an amount moves in: 0.1 for grams of powder, 0.5 or 1 for pieces. */
+  step: doublePrecision('step').notNull().default(0.1),
+  psilocybinMg: doublePrecision('psilocybin_mg').notNull(),
+  psilocinMg: doublePrecision('psilocin_mg').notNull().default(0),
+  createdAt: createdAt(),
+})
+
+/**
+ * One person's planned dose for one year. Keyed by year, not trip, so earlier years can be
+ * recorded for comparison. The product name and unit are copied in, so the record still reads
+ * correctly after the product is changed or removed; a row from the old spreadsheet has only `tpeMg`.
+ */
+export const doses = pgTable(
+  'doses',
+  {
+    year: integer('year').notNull(),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => members.id, { onDelete: 'cascade' }),
+    productId: text('product_id').references(() => doseProducts.id, { onDelete: 'set null' }),
+    productName: text('product_name'),
+    unit: text('unit'),
+    amount: doublePrecision('amount'),
+    tpeMg: doublePrecision('tpe_mg').notNull(),
+    updatedById: text('updated_by_id').references(() => members.id, { onDelete: 'set null' }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.year, t.memberId] })],
 )
 
 export const rides = pgTable('rides', {
