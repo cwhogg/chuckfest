@@ -1,10 +1,9 @@
 import type { Metadata, Viewport } from 'next'
-import { National_Park, Public_Sans } from 'next/font/google'
+import { Public_Sans } from 'next/font/google'
 import './globals.css'
 import { siteOrigin } from '@/lib/site-url'
 
-// Display: National Park, drawn from the routed-wood lettering on park trail signs. Text: Public Sans.
-const display = National_Park({ variable: '--font-national-park', subsets: ['latin'] })
+// One typeface throughout: Public Sans. Headings use it heavier and tighter (see globals.css).
 const body = Public_Sans({ variable: '--font-public-sans', subsets: ['latin'] })
 
 const PREVIEW_IMAGE = {
@@ -34,7 +33,7 @@ export const viewport: Viewport = { themeColor: '#f6f5f0' }
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className={`${body.variable} ${display.variable} h-full antialiased`}>
+    <html lang="en" className={`${body.variable} h-full antialiased`}>
       <body className="min-h-full">{children}</body>
     </html>
   )

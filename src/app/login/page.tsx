@@ -137,7 +137,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
           </p>
 
           <div className="my-auto pb-10 pt-12 xl:py-12">
-            <h1 className="landing-rise text-[clamp(2.5rem,12vw,4.5rem)] font-extrabold leading-[0.95] tracking-[-0.025em] text-card xl:text-[min(4.5vw,4.5rem)]">
+            <h1 className="landing-rise text-[clamp(2.125rem,10.5vw,4.5rem)] font-extrabold leading-[0.95] tracking-[-0.025em] text-card xl:text-[3.5rem]">
               {activeTrip ? (
                 <>
                   <span className="block">Sign in to plan</span>
@@ -329,7 +329,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
         </section>
 
         <section aria-labelledby="closer-heading" className="bg-night text-card">
-          <div className={cn(shell, 'grid items-center gap-10 py-20 sm:grid-cols-[auto_1fr] sm:gap-16 sm:py-24')}>
+          <div className={cn(shell, 'grid items-center gap-10 py-20 sm:py-24 md:grid-cols-[auto_1fr] md:gap-16')}>
             <div className="relative mx-auto w-52 sm:w-64">
               <img
                 src={`/media/landing-chuck?v=${PHOTO_VERSION}`}
