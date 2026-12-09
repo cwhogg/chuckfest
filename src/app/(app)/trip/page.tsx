@@ -3,14 +3,16 @@ import { Car, Map as MapIcon, Package, ShieldAlert, Ticket } from 'lucide-react'
 import { requireMember } from '@/server/session'
 import { getActiveTrip, getAttendance } from '@/server/trips'
 import { getSite, listComments } from '@/server/sites'
-import { listGear, listRides } from '@/server/logistics'
+import { listRides } from '@/server/logistics'
+import { coverage, getSupplyBoard } from '@/server/supplies'
+import { getDoseBoard } from '@/server/dose'
 import { getMemberById } from '@/server/members'
 import { Badge, Button, Card, Empty, Field, PageHeader, inputClass } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { rangeLabel } from '@/lib/dates'
 import { AttendancePicker } from './attendance-picker'
-import { claimGear, dropRide, postTripComment, saveRide, suggestGear, toggleSeat } from './actions'
+import { dropRide, postTripComment, saveRide, toggleSeat } from './actions'
 
 export const metadata = { title: 'Trip' }
 
@@ -29,10 +31,12 @@ export default async function TripPage() {
   const trip = await getActiveTrip()
   if (!trip) return <Empty>No trip is being planned yet.</Empty>
 
-  const [people, site, gear, rides, comments, me] = await Promise.all([
+  const [people, site, gear, food, dose, rides, comments, me] = await Promise.all([
     getAttendance(trip.id),
     trip.siteId ? getSite(trip.siteId) : null,
-    listGear(trip.id),
+    getSupplyBoard('gear', trip.id).then(coverage),
+    getSupplyBoard('food', trip.id).then(coverage),
+    getDoseBoard(trip),
     listRides(trip.id),
     listComments({ tripYearId: trip.id }),
     getMemberById(member.id),
@@ -107,48 +111,31 @@ export default async function TripPage() {
         </Link>
       </section>
 
-      <section aria-labelledby="gear">
-        <h2 id="gear" className="mb-2 flex items-center gap-2 text-lg font-semibold">
-          <Package size={18} /> Shared gear
+      <section aria-labelledby="bring">
+        <h2 id="bring" className="mb-2 flex items-center gap-2 text-lg font-semibold">
+          <Package size={18} /> What we&apos;re bringing
         </h2>
-        {gear.length ? (
-          <ul className="divide-y divide-line rounded-xl border border-line bg-card">
-            {gear.map((g) => {
-              const myClaim = g.claims.find((c) => c.memberId === member.id)
-              return (
-                <li key={g.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                  <div className="min-w-0">
-                    <p className="font-semibold">
-                      {g.name}
-                      {g.quantityNeeded > 1 && <span className="font-normal text-muted"> ×{g.quantityNeeded}</span>}
-                    </p>
-                    <p className="text-sm text-muted">
-                      {g.claims.length ? g.claims.map((c) => `${c.name}${c.quantity > 1 ? ` (${c.quantity})` : ''}`).join(', ') : 'Nobody yet'}
-                      {g.short > 0 && g.claims.length > 0 && <span className="text-ember"> · need {g.short} more</span>}
-                    </p>
-                  </div>
-                  {myClaim ? (
-                    <ActionButton action={claimGear.bind(null, g.id, 0)} variant="secondary" size="sm">
-                      Not bringing
-                    </ActionButton>
-                  ) : (
-                    <ActionButton action={claimGear.bind(null, g.id, 1)} variant={g.short > 0 ? 'primary' : 'secondary'} size="sm">
-                      I&apos;ll bring it
-                    </ActionButton>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        ) : (
-          <Empty>No gear list yet.</Empty>
-        )}
-        <ActionForm action={suggestGear} className="mt-2 flex gap-2" successMessage={null} resetOnSuccess>
-          <input name="name" required maxLength={100} placeholder="Add an item" className={inputClass} />
-          <Button type="submit" variant="secondary">
-            Add
-          </Button>
-        </ActionForm>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {(
+            [
+              ['/trip/gear', 'Shared gear', gear],
+              ['/trip/food', 'Shared food', food],
+            ] as const
+          ).map(([href, label, c]) => (
+            <Link key={href} href={href} className="rounded-xl border border-line bg-card p-4 hover:border-pine">
+              <p className="font-semibold text-ink">{label}</p>
+              <p className="text-sm text-muted">
+                {c.total ? `${c.covered} of ${c.total} covered` : `${c.categories} ${c.categories === 1 ? 'category' : 'categories'}, no targets set yet`}
+              </p>
+            </Link>
+          ))}
+          <Link href="/trip/dose" className="rounded-xl border border-line bg-card p-4 hover:border-pine">
+            <p className="font-semibold text-ink">Dose</p>
+            <p className="text-sm text-muted">
+              {dose.picked} of {dose.board.length} have picked
+            </p>
+          </Link>
+        </div>
       </section>
 
       <section aria-labelledby="rides">
