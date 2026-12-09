@@ -20,7 +20,7 @@ import { parseGpx } from '@/lib/gpx'
 import { createTrip } from '@/server/trips'
 import { listTripTracks } from '@/server/tracks'
 import { tileAllowed } from '@/server/map-source'
-import { shareTracks, unshareTracks } from '@/app/(app)/map/actions'
+import { shareTracks, unshareTracks } from '@/app/(app)/admin/map/actions'
 
 const GPX = `<gpx><wpt lat="37.93" lon="-119.34"><name>Camp</name></wpt><trk><name>Hike in</name><trkseg>
 <trkpt lat="37.8773" lon="-119.3391"><ele>2620</ele></trkpt><trkpt lat="37.9100" lon="-119.3420"><ele>3050</ele></trkpt></trkseg></trk></gpx>`

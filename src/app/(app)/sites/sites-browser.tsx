@@ -131,7 +131,7 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
         </ul>
 
         <div className={cn('lg:sticky lg:top-20 lg:h-[calc(100dvh-7rem)]', view === 'list' && 'hidden lg:block')}>
-          <SiteMapLazy sites={mapSites} className="h-[calc(100dvh-13rem)] lg:h-full" />
+          <SiteMapLazy sites={mapSites} legend className="h-[calc(100dvh-13rem)] lg:h-full" />
         </div>
       </div>
     </div>

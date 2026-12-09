@@ -3,24 +3,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { CloudDownload, Crosshair, LocateFixed, Route, Trash2, WifiOff, X } from 'lucide-react'
+import { CloudDownload, Crosshair, Layers, LocateFixed, Route, Trash2, WifiOff, X } from 'lucide-react'
 import type { ActionResult } from '@/server/result'
 import { Button, cn, inputClass } from '@/components/ui'
 import { DifficultyBadge } from '@/components/difficulty-badge'
 import { bboxOf, bboxSizeMiles, padBbox, unionBbox, type Bbox } from '@/lib/geo'
 import { gpxBbox, parseGpx, statsLine, trackDifficulty, type GpxData } from '@/lib/gpx'
 import { ForegroundGps, type GpsState } from '@/lib/gps'
+import { LAYER_GROUPS, MAP_LAYERS, swatch } from '@/lib/map-layers'
 import { formatBytes, planCount, planDownload, planProblem, type SavedRegion } from '@/lib/offline-map'
 import { addMapIcons } from './icons'
 import { listLocalFiles, removeLocalFile, saveLocalFile, type LocalFile } from './local-tracks'
+import { Overlays } from './overlays'
 import { deleteRegion, downloadRegion, listRegions, offlineSupported, saveShell, shellSaved, type Progress } from './offline'
 import { MAP_ATTRIBUTION, setUpMapLoading } from './protocol'
 import { TRACKS_BELOW, TRACK_COLORS, trailMapStyle } from './style'
 
 export type SharedFile = { id: string; name: string; data: GpxData }
 type MapFile = SharedFile & { local: boolean }
+/** A candidate site, as a pin: colored by its score, sized by its votes. */
+export type SitePin = { id: string; name: string; lon: number; lat: number; totalScore: number | null; votes: number; highlight?: 'chosen' | 'backup' }
 
 const HIDDEN_KEY = 'cf-map-hidden'
+const LAYERS_KEY = 'cf-map-layers'
+const SITES_KEY = 'cf-map-sites'
 /** How far around the trip's tracks an offline area reaches. */
 const BUFFER_MILES = 3
 const SIERRA: [number, number] = [-119.2, 37.7]
@@ -32,6 +38,20 @@ const readHidden = (): string[] => {
   } catch {
     return []
   }
+}
+
+const readLayers = (): string[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(LAYERS_KEY) ?? 'null')
+    if (Array.isArray(v)) return v.filter((id) => MAP_LAYERS.some((l) => l.id === id))
+  } catch {}
+  return MAP_LAYERS.filter((l) => l.defaultOn).map((l) => l.id)
+}
+
+function pinColor(site: SitePin) {
+  if (site.highlight === 'chosen') return '#f2b01e'
+  const score = site.totalScore ?? 0
+  return score >= 75 ? '#1f5135' : score >= 68 ? '#24678a' : '#647068'
 }
 
 /** A circle on the ground, for the accuracy ring around the location dot. */
@@ -46,6 +66,7 @@ function ring(lon: number, lat: number, meters: number): [number, number][] {
 
 export function TrailMap({
   shared,
+  sites,
   canShare,
   focus,
   tripLabel,
@@ -53,6 +74,7 @@ export function TrailMap({
   unshare,
 }: {
   shared: SharedFile[]
+  sites: SitePin[]
   canShare: boolean
   /** Where the map opens when there are no tracks: the chosen site, if there is one. */
   focus: { lon: number; lat: number } | null
@@ -60,13 +82,18 @@ export function TrailMap({
   share: (name: string, data: unknown) => Promise<ActionResult<unknown>>
   unshare: (id: string) => Promise<ActionResult<unknown>>
 }) {
+  const anchor = useRef<HTMLDivElement>(null)
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
+  const overlays = useRef<Overlays | null>(null)
   const gps = useRef<ForegroundGps | null>(null)
   const follow = useRef(false)
   const fitted = useRef(false)
   const [loaded, setLoaded] = useState(false)
-  const [panel, setPanel] = useState<'tracks' | 'offline' | null>(null)
+  const [panel, setPanel] = useState<'layers' | 'tracks' | 'offline' | null>(null)
+  const [layers, setLayers] = useState<string[]>(readLayers)
+  const [showSites, setShowSites] = useState(() => localStorage.getItem(SITES_KEY) !== 'off')
+  const [layerNotes, setLayerNotes] = useState<Record<string, string>>({})
   const [localFiles, setLocalFiles] = useState<LocalFile[]>([])
   // This component only ever runs in the browser (see trail-map-lazy.tsx), so it can read the device straight away.
   const [hidden, setHidden] = useState<string[]>(readHidden)
@@ -127,6 +154,7 @@ export function TrailMap({
       m.addSource('tracks', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       m.addSource('waypoints', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       m.addSource('me', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      m.addSource('sites', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       m.addLayer({ id: 'track-casing', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 6.5, 'line-opacity': 0.9 } }, TRACKS_BELOW)
       m.addLayer({ id: 'track-line', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 3.5 } }, TRACKS_BELOW)
       m.addLayer({ id: 'waypoint', type: 'circle', source: 'waypoints', paint: { 'circle-radius': 6, 'circle-color': '#f2b01e', 'circle-stroke-color': '#14231b', 'circle-stroke-width': 2 } })
@@ -137,6 +165,41 @@ export function TrailMap({
         layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.8], 'text-max-width': 8, 'text-optional': true },
         paint: { 'text-color': '#14231b', 'text-halo-color': '#fbfaf4', 'text-halo-width': 1.6 },
       })
+      m.addLayer({
+        id: 'site-pin',
+        type: 'circle',
+        source: 'sites',
+        paint: { 'circle-radius': ['get', 'radius'], 'circle-color': ['get', 'color'], 'circle-stroke-color': ['get', 'ring'], 'circle-stroke-width': ['get', 'ringWidth'], 'circle-opacity': 0.95 },
+      })
+      m.addLayer({
+        id: 'site-name',
+        type: 'symbol',
+        source: 'sites',
+        minzoom: 8.5,
+        layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-max-width': 8, 'text-optional': true },
+        paint: { 'text-color': '#14231b', 'text-halo-color': '#fbfaf4', 'text-halo-width': 1.6 },
+      })
+      m.on('click', 'site-pin', (e) => {
+        const f = e.features?.[0]
+        if (!f || f.geometry.type !== 'Point') return
+        const box = document.createElement('div')
+        const title = document.createElement('strong')
+        title.textContent = String(f.properties.name)
+        const facts = document.createElement('div')
+        facts.textContent = String(f.properties.facts)
+        const link = document.createElement('a')
+        link.href = `/sites/${f.properties.id}`
+        link.textContent = 'View site'
+        link.style.cssText = 'color:#24678a;font-weight:600'
+        box.append(title, facts, link)
+        new maplibregl.Popup({ offset: 12, maxWidth: '240px' }).setLngLat(f.geometry.coordinates as [number, number]).setDOMContent(box).addTo(m)
+      })
+      for (const layer of ['site-pin', 'waypoint']) {
+        m.on('mouseenter', layer, () => (m.getCanvas().style.cursor = 'pointer'))
+        m.on('mouseleave', layer, () => (m.getCanvas().style.cursor = ''))
+      }
+      // Planning layers sit beneath the trip's tracks.
+      overlays.current = new Overlays(m, 'track-casing', (id, note) => setLayerNotes((cur) => ({ ...cur, [id]: note ?? '' })))
       m.addLayer({ id: 'me-accuracy', type: 'fill', source: 'me', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.14 } })
       m.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 7.5, 'circle-color': '#2563eb', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } })
       m.on('click', 'waypoint', (e) => {
@@ -167,11 +230,63 @@ export function TrailMap({
     ro.observe(el.current)
     return () => {
       ro.disconnect()
+      overlays.current?.destroy()
+      overlays.current = null
       m.remove()
       map.current = null
     }
     // The map is created once; `focus` only sets where it first opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // The planning layers and the site pins follow their switches.
+  useEffect(() => {
+    if (loaded) overlays.current?.set(layers)
+  }, [loaded, layers])
+
+  useEffect(() => {
+    const m = map.current
+    if (!m || !loaded) return
+    ;(m.getSource('sites') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: showSites
+        ? sites.map((site) => ({
+            type: 'Feature' as const,
+            properties: {
+              id: site.id,
+              name: site.name,
+              facts: [site.totalScore != null && `Score ${site.totalScore}/100`, `${site.votes} ${site.votes === 1 ? 'vote' : 'votes'}`, site.highlight === 'chosen' && 'chosen', site.highlight === 'backup' && 'backup'].filter(Boolean).join(' · '),
+              color: pinColor(site),
+              radius: 7 + Math.min(site.votes, 6) * 1.5,
+              ring: site.highlight === 'backup' ? '#f2b01e' : '#fdfdfb',
+              ringWidth: site.highlight ? 3 : 2,
+            },
+            geometry: { type: 'Point' as const, coordinates: [site.lon, site.lat] },
+          }))
+        : [],
+    })
+  }, [loaded, sites, showSites])
+
+  const toggleLayer = (id: string) =>
+    setLayers((cur) => {
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+      localStorage.setItem(LAYERS_KEY, JSON.stringify(next))
+      return next
+    })
+
+  // The map fills the screen below whatever sits above it (the page header, the admin tabs).
+  useEffect(() => {
+    const node = anchor.current
+    if (!node) return
+    const measure = () => node.style.setProperty('--map-top', `${Math.round(node.getBoundingClientRect().top + window.scrollY)}px`)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(document.body)
+    window.addEventListener('resize', measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measure)
+    }
   }, [])
 
   function fit(box: Bbox, animate = true) {
@@ -301,16 +416,20 @@ export function TrailMap({
   const tripBox = useMemo(() => (allBbox ? padBbox(allBbox, BUFFER_MILES) : null), [allBbox])
 
   return (
-    <div className="fixed inset-x-0 bottom-[calc(57px+env(safe-area-inset-bottom))] top-14 isolate sm:relative sm:inset-auto sm:h-[calc(100dvh-7.5rem)] sm:overflow-hidden sm:rounded-xl sm:border sm:border-line">
-      <div ref={el} className="h-full w-full bg-[#f1efe4]" role="application" aria-label={`Trail map for ${tripLabel}`} />
+    <div ref={anchor}>
+    <div className="fixed inset-x-0 bottom-[calc(57px+env(safe-area-inset-bottom))] top-[var(--map-top,10.5rem)] isolate sm:relative sm:inset-auto sm:h-[calc(100dvh-var(--map-top,12rem)-1.5rem)] sm:min-h-[26rem] sm:overflow-hidden sm:rounded-xl sm:border sm:border-line">
+      <div ref={el} className="h-full w-full bg-[#f1efe4]" role="application" aria-label={`Planning map for ${tripLabel}`} />
 
       {!online && (
-        <p className="pointer-events-none absolute left-3 top-[6.75rem] z-10 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-night px-3 py-1.5 text-xs font-semibold text-card shadow">
+        <p className="pointer-events-none absolute left-3 top-[9.75rem] z-10 flex items-center gap-1.5 whitespace-nowrap rounded-full bg-night px-3 py-1.5 text-xs font-semibold text-card shadow">
           <WifiOff size={14} aria-hidden /> No signal: showing saved areas
         </p>
       )}
 
       <div className="absolute left-3 top-3 z-10 flex flex-col gap-2">
+        <button type="button" onClick={() => setPanel(panel === 'layers' ? null : 'layers')} aria-expanded={panel === 'layers'} className={mapButton}>
+          <Layers size={17} aria-hidden /> Layers{layers.length ? ` (${layers.length})` : ''}
+        </button>
         <button type="button" onClick={() => setPanel(panel === 'tracks' ? null : 'tracks')} aria-expanded={panel === 'tracks'} className={mapButton}>
           <Route size={17} aria-hidden /> Tracks{tracks.length ? ` (${tracks.length})` : ''}
         </button>
@@ -343,17 +462,60 @@ export function TrailMap({
 
       {panel && (
         <section
-          aria-label={panel === 'tracks' ? 'Tracks' : 'Offline maps'}
-          className="absolute inset-x-0 bottom-0 z-20 max-h-[72%] overflow-y-auto rounded-t-2xl border-t border-line bg-card p-4 shadow-[0_-6px_24px_rgba(20,35,27,0.18)] sm:inset-x-auto sm:bottom-auto sm:left-3 sm:top-[6.5rem] sm:max-h-[calc(100%-7.5rem)] sm:w-[23rem] sm:rounded-xl sm:border sm:shadow-lg"
+          aria-label={PANEL_TITLES[panel]}
+          className="absolute inset-x-0 bottom-0 z-20 max-h-[72%] overflow-y-auto rounded-t-2xl border-t border-line bg-card p-4 shadow-[0_-6px_24px_rgba(20,35,27,0.18)] sm:inset-x-auto sm:bottom-auto sm:left-[9.5rem] sm:top-3 sm:max-h-[calc(100%-1.5rem)] sm:w-[23rem] sm:rounded-xl sm:border sm:shadow-lg"
         >
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">{panel === 'tracks' ? 'Tracks' : 'Offline maps'}</h2>
+            <h2 className="text-lg font-semibold">{PANEL_TITLES[panel]}</h2>
             <button type="button" onClick={() => setPanel(null)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-lg text-muted hover:bg-paper">
               <X size={20} />
             </button>
           </div>
 
-          {panel === 'tracks' ? (
+          {panel === 'layers' ? (
+            <div>
+              <label className="flex cursor-pointer items-start gap-2.5 py-1.5">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-5 w-5 shrink-0 accent-pine"
+                  checked={showSites}
+                  onChange={(e) => {
+                    localStorage.setItem(SITES_KEY, e.target.checked ? 'on' : 'off')
+                    setShowSites(e.target.checked)
+                  }}
+                />
+                <span>
+                  <span className="block text-sm font-semibold text-ink">Candidate sites ({sites.length})</span>
+                  <span className="block text-xs text-muted">
+                    <span className="font-semibold text-pine">Green</span> scores 75 or more, <span className="font-semibold text-lake">blue</span> 68 to 74,{' '}
+                    <span className="font-semibold text-[#9a6b00]">gold</span> the chosen site. Bigger pins have more votes.
+                  </span>
+                </span>
+              </label>
+              {LAYER_GROUPS.map((group) => (
+                <fieldset key={group} className="mt-2 border-t border-line pt-2">
+                  <legend className="float-left mb-1 w-full text-xs font-semibold text-muted">{group}</legend>
+                  {MAP_LAYERS.filter((l) => l.group === group).map((l) => {
+                    const color = swatch(l)
+                    return (
+                      <label key={l.id} className="flex cursor-pointer items-start gap-2.5 py-1.5 clear-both">
+                        <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-pine" checked={layers.includes(l.id)} onChange={() => toggleLayer(l.id)} />
+                        <span>
+                          <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                            {color && <span aria-hidden className="inline-block h-3 w-3 shrink-0 rounded-sm border-2" style={{ borderColor: color.outline, backgroundColor: `color-mix(in srgb, ${color.fill} 40%, transparent)` }} />}
+                            {l.label}
+                          </span>
+                          <span className="block text-xs text-muted">{l.hint}</span>
+                          {layers.includes(l.id) && layerNotes[l.id] && <span className="block text-xs font-semibold text-ink">{layerNotes[l.id]}</span>}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </fieldset>
+              ))}
+              <p className="mt-2 border-t border-line pt-2 text-xs text-muted">These layers are read live from the agencies that publish them, so they need a connection. Select a fire or park on the map for its name.</p>
+            </div>
+          ) : panel === 'tracks' ? (
             <div className="space-y-4">
               {!files.length && <p className="text-sm text-muted">No tracks yet. {canShare ? 'Share a GPX file with everyone, or open one just for yourself.' : 'An admin can share the trip’s GPX file; you can also open one of your own.'}</p>}
               {files.map((file) => (
@@ -429,8 +591,11 @@ export function TrailMap({
         </section>
       )}
     </div>
+    </div>
   )
 }
+
+const PANEL_TITLES = { layers: 'Map layers', tracks: 'Tracks', offline: 'Offline maps' } as const
 
 const mapButton = 'inline-flex h-10 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-sm font-semibold text-ink shadow-sm'
 const buttonish = 'inline-flex h-10 cursor-pointer items-center rounded-lg border border-line bg-card px-3 text-sm font-semibold text-ink focus-within:outline focus-within:outline-2 focus-within:outline-lake'
@@ -479,7 +644,7 @@ function OfflinePanel({ tripBox, tripLabel, viewBox, onShow, online }: { tripBox
       setNote({
         ok: true,
         text: ready
-          ? `Saved ${region.name} (${formatBytes(region.bytes)}). The map now opens with no signal. Try it: turn on airplane mode and reopen Map.`
+          ? `Saved ${region.name} (${formatBytes(region.bytes)}). The map now opens with no signal. Try it: turn on airplane mode and reopen this page.`
           : `Saved ${region.name} (${formatBytes(region.bytes)}). One more step: reload this page once while you still have signal, so the map page itself is saved too.`,
       })
     } catch (err) {
@@ -498,7 +663,7 @@ function OfflinePanel({ tripBox, tripLabel, viewBox, onShow, online }: { tripBox
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted">Save a map area on this phone before you lose signal. The trip&apos;s tracks are saved with it. Your location works without signal too.</p>
+      <p className="text-sm text-muted">Save a map area on this phone before you lose signal. The trip&apos;s tracks are saved with it, and your location works without signal. The fire, snow and boundary layers need a connection.</p>
 
       {regions.length > 0 && (
         <div>
@@ -556,7 +721,7 @@ function OfflinePanel({ tripBox, tripLabel, viewBox, onShow, online }: { tripBox
           <fieldset className="space-y-2">
             <legend className="sr-only">Which area</legend>
             <label className={cn('flex items-start gap-2.5 text-sm', !tripBox && 'opacity-50')}>
-              <input type="radio" name="area" checked={area === 'trip'} disabled={!tripBox} onChange={() => setArea('trip')} className="mt-0.5 h-5 w-5 accent-pine" />
+              <input type="radio" name="area" checked={area === 'trip'} disabled={!tripBox} onChange={() => setArea('trip')} className="mt-0.5 h-5 w-5 shrink-0 accent-pine" />
               <span>
                 <span className="font-semibold text-ink">Around the trip&apos;s tracks</span>
                 <span className="block text-muted">{tripBox ? `Every track on the map, plus ${BUFFER_MILES} miles on each side.` : 'Available once there are tracks on the map.'}</span>
@@ -571,7 +736,7 @@ function OfflinePanel({ tripBox, tripLabel, viewBox, onShow, online }: { tripBox
                   setView(viewBox())
                   setArea('view')
                 }}
-                className="mt-0.5 h-5 w-5 accent-pine"
+                className="mt-0.5 h-5 w-5 shrink-0 accent-pine"
               />
               <span>
                 <span className="font-semibold text-ink">What is on screen now</span>

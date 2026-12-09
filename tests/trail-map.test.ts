@@ -229,3 +229,39 @@ describe('live location runs only in the foreground', () => {
     expect(states.at(-1)?.status).toBe('unavailable')
   })
 })
+
+describe('planning layers on the admin map', () => {
+  it('asks a server-drawn layer for tiles, recolored where we choose the color', async () => {
+    const { MAP_LAYERS, exportTileUrl } = await import('@/lib/map-layers')
+    const older = MAP_LAYERS.find((l) => l.id === 'burn-severity')
+    const snow = MAP_LAYERS.find((l) => l.id === 'snow')
+    if (older?.kind !== 'dynamic' || snow?.kind !== 'dynamic') throw new Error('layers missing')
+    const url = exportTileUrl(older)
+    expect(url).toContain('/EDW_MTBS_01/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=512,512')
+    // Orange (249, 115, 22), not the server's green.
+    expect(decodeURIComponent(url)).toContain('"color":[249,115,22,255]')
+    expect(url).not.toContain('layers=show')
+    expect(exportTileUrl(snow)).toMatch(/layers=show:0$/)
+  })
+
+  it('asks a shape layer for what is on screen, simplified for the zoom', async () => {
+    const { MAP_LAYERS, featureQueryUrl } = await import('@/lib/map-layers')
+    const burns = MAP_LAYERS.find((l) => l.id === 'recent-burns')
+    if (burns?.kind !== 'feature') throw new Error('layer missing')
+    const far = new URL(featureQueryUrl(burns, [-121, 36, -117, 39], 7))
+    const near = new URL(featureQueryUrl(burns, [-119.5, 37.8, -119.2, 38], 13))
+    expect(far.pathname).toMatch(/FeatureServer\/0\/query$/)
+    expect(far.searchParams.get('f')).toBe('geojson')
+    expect(far.searchParams.get('geometry')).toBe('-121.0000,36.0000,-117.0000,39.0000')
+    expect(far.searchParams.get('where')).toMatch(/^YEAR_ >= \d{4}$/)
+    expect(Number(far.searchParams.get('maxAllowableOffset'))).toBeGreaterThan(Number(near.searchParams.get('maxAllowableOffset')) * 50)
+  })
+
+  it('keeps every layer the Sites map had, with the three fire layers in distinct colors', async () => {
+    const { MAP_LAYERS, swatch } = await import('@/lib/map-layers')
+    expect(MAP_LAYERS.map((l) => l.id)).toEqual(['active-fires', 'recent-burns', 'burn-severity', 'smoke', 'snow', 'wilderness', 'forests', 'parks', 'trails', 'water'])
+    const fire = MAP_LAYERS.slice(0, 3).map((l) => swatch(l)?.fill)
+    expect(new Set(fire).size).toBe(3)
+    expect(MAP_LAYERS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(['active-fires', 'recent-burns'])
+  })
+})

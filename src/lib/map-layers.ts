@@ -1,6 +1,7 @@
 /**
- * Map overlays for site selection. All data stays at its public source; the map
- * reads it live. Sources were checked on 2026-10-17 (see the scoping doc).
+ * Overlays for the admins' planning map (Admin → Map): fire, conditions and land boundaries.
+ * All data stays at its public source; the map reads it live, so these need a connection.
+ * Sources were checked on 2026-10-17 (see the scoping doc).
  */
 
 export type LayerGroup = 'Fire' | 'Conditions' | 'Boundaries'
@@ -92,7 +93,7 @@ export const MAP_LAYERS: LayerDef[] = [
     group: 'Boundaries',
     label: 'Wilderness areas',
     hint: 'Designated wilderness boundaries (USFS)',
-    defaultOn: true,
+    defaultOn: false,
     kind: 'dynamic',
     url: 'https://apps.fs.usda.gov/arcx/rest/services/EDW/EDW_Wilderness_01/MapServer',
     opacity: 0.45,
@@ -163,4 +164,36 @@ export function swatch(def: LayerDef): { fill: string; outline: string } | null 
   if (def.kind === 'feature') return { fill: def.color, outline: def.outline ?? def.color }
   if (def.kind === 'dynamic' && def.color) return { fill: def.color, outline: def.color }
   return null
+}
+
+/**
+ * Address pattern for a server-drawn layer, as map tiles: the map fills in the box each tile
+ * covers. `color` layers ask the server to redraw in that color.
+ */
+export function exportTileUrl(def: Extract<LayerDef, { kind: 'dynamic' }>): string {
+  const params = ['bbox={bbox-epsg-3857}', 'bboxSR=3857', 'imageSR=3857', 'size=512,512', 'dpi=96', 'format=png32', 'transparent=true', 'f=image']
+  if (def.color && def.layers) params.push(`dynamicLayers=${encodeURIComponent(recolored(def.layers, def.color))}`)
+  else if (def.layers) params.push(`layers=show:${def.layers.join(',')}`)
+  return `${def.url}/export?${params.join('&')}`
+}
+
+/**
+ * Address that asks a feature layer for the shapes inside a box, as GeoJSON. Shapes are
+ * simplified to about two screen pixels at `zoom`, so a wide view stays small.
+ */
+export function featureQueryUrl(def: Extract<LayerDef, { kind: 'feature' }>, [west, south, east, north]: [number, number, number, number], zoom: number): string {
+  const degreesPerPixel = 360 / (512 * 2 ** zoom)
+  const params = new URLSearchParams({
+    where: def.where ?? '1=1',
+    geometry: [west, south, east, north].map((n) => n.toFixed(4)).join(','),
+    geometryType: 'esriGeometryEnvelope',
+    inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects',
+    outFields: '*',
+    outSR: '4326',
+    maxAllowableOffset: (degreesPerPixel * 2).toFixed(6),
+    geometryPrecision: '5',
+    f: 'geojson',
+  })
+  return `${def.url}/query?${params}`
 }

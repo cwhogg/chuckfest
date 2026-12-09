@@ -8,6 +8,7 @@ const LINKS = [
   ['/admin', 'Trip'],
   ['/admin/dates', 'Dates'],
   ['/admin/site', 'Site'],
+  ['/admin/map', 'Map'],
   ['/permits', 'Permits'],
   ['/admin/logistics', 'Logistics'],
   ['/admin/members', 'Members'],
@@ -24,7 +25,7 @@ export function AdminNav() {
     <nav className="-mx-4 overflow-x-auto px-4">
       <ul className="flex gap-1 border-b border-line">
         {LINKS.map(([href, label]) => {
-          const active = href === '/admin' ? pathname === href : pathname.startsWith(href)
+          const active = pathname === href || (href !== '/admin' && pathname.startsWith(`${href}/`))
           return (
             <li key={href}>
               <Link
