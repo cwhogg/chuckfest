@@ -173,6 +173,33 @@ describe('the activity screen', () => {
     expect(everyone.entries.map((e) => e.what)).toEqual(expect.arrayContaining(['Moved the stage to "Pick site"', 'Built the date options: 3 options', 'Started the trip year']))
   })
 
+  it('leaves tests of the site off the feed, but keeps them in the log', async () => {
+    const trip = await getActiveTrip()
+    // What a person did, what a scripted browser did, and a test that was labelled afterwards.
+    await db.insert(auditLog).values([
+      { memberId: ann.id, action: 'dates.note', details: { startDate: '2027-06-02', endDate: '2027-06-06', text: 'Real note' } },
+      { memberId: admin.id, action: 'dates.note', details: { startDate: '2027-08-25', endDate: '2027-08-29', text: 'Browser test note', note: 'browser test' } },
+      { memberId: admin.id, action: 'supplies.add', details: { kind: 'gear', name: 'Test stove', automated: true } },
+      { memberId: admin.id, action: 'blackouts.edit', details: { startDate: '2027-07-10', endDate: '2027-07-20', note: 'Reworded from chat, done for the admin by Claude' } },
+    ])
+    const feed = await getActivity(trip)
+    const whats = feed.entries.map((e) => e.what)
+    expect(whats).toContain('Added a note on Jun 2 – 6: "Real note"')
+    expect(whats.some((w) => w.includes('Browser test note'))).toBe(false)
+    expect(whats.some((w) => w.includes('Test stove'))).toBe(false)
+    // Something done for an admin from chat is a real change and stays.
+    expect(whats).toContain('Reworded the reason for the date to avoid on Jul 10 – 20 (done for you by Claude)')
+    expect(feed.hiddenChecks).toBe(2)
+
+    const all = await getActivity(trip, { includeChecks: true })
+    expect(all.entries.map((e) => e.what)).toEqual(
+      expect.arrayContaining(['Added a note on Aug 25 – 29: "Browser test note" (a test by Claude, undone straight away)', 'Added Test stove to the shared gear list (an automated test)']),
+    )
+    expect(all.hiddenChecks).toBe(0)
+    // A test never counts as the person's own latest activity.
+    expect(feed.people.find((p) => p.id === admin.id)?.lastActive?.what ?? '').not.toMatch(/test/i)
+  })
+
   it('describes log entries in plain words', () => {
     expect(describeAction('auth.sign_in', { method: 'a sign-in email', device: 'iPhone' })).toBe('Signed in with a sign-in email on an iPhone')
     expect(describeAction('auth.sign_in', { method: 'a link in an email', device: 'Mac' })).toBe('Signed in with a link in an email on a Mac')
