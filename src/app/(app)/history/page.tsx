@@ -1,9 +1,12 @@
+import { Fragment } from 'react'
 import Link from 'next/link'
 import { ExternalLink } from 'lucide-react'
 import { requireMember } from '@/server/session'
 import { listPastTrips, memberStats } from '@/server/history'
 import { Card, Empty, PageHeader } from '@/components/ui'
 import { rangeLabel } from '@/lib/dates'
+import { TIERS, difficulty } from '@/lib/shenandoah'
+import { DifficultyBadge } from '@/components/difficulty-badge'
 
 export const metadata = { title: 'History' }
 
@@ -23,7 +26,9 @@ export default async function HistoryPage() {
       {!trips.length && <Empty>No past trips yet.</Empty>}
 
       <ol className="relative space-y-4 border-l-2 border-line pl-5 sm:ml-2">
-        {trips.map(({ trip, siteName, attendees }) => (
+        {trips.map(({ trip, siteName, attendees, dayHikes }) => {
+          const hikeIn = difficulty(trip.hikeMiles, trip.elevationGainFt, trip.campElevationFt)
+          return (
           <li key={trip.id} className="relative">
             <span className="absolute -left-[27px] top-5 h-3 w-3 rounded-full border-2 border-paper bg-bark" aria-hidden />
             <Card className="overflow-hidden p-0">
@@ -46,17 +51,19 @@ export default async function HistoryPage() {
                       trip.locationName
                     )}
                   </h2>
-                  <p className="mt-1 text-sm text-muted">
-                    {[
-                      trip.hikeMiles != null && `${trip.hikeMiles} mi in`,
-                      trip.elevationGainFt != null && `${trip.elevationGainFt.toLocaleString()} ft gain`,
-                      trip.campElevationFt != null && `camp at ${trip.campElevationFt.toLocaleString()} ft`,
-                      trip.difficultyRating != null && `difficulty ${trip.difficultyRating}`,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted">
+                    {hikeIn && <DifficultyBadge value={hikeIn} />}
+                    <span>
+                      {[
+                        trip.hikeMiles != null && `${trip.hikeMiles} mi in`,
+                        trip.elevationGainFt != null && `${trip.elevationGainFt.toLocaleString()} ft gain`,
+                        trip.campElevationFt != null && `camp at ${trip.campElevationFt.toLocaleString()} ft`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
                   </p>
-                  {(trip.campground || trip.dayHikeName) && (
+                  {(trip.campground || dayHikes.length > 0) && (
                     <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
                       {trip.campground && (
                         <>
@@ -64,20 +71,20 @@ export default async function HistoryPage() {
                           <dd>{trip.campground}</dd>
                         </>
                       )}
-                      {trip.dayHikeName && (
-                        <>
-                          <dt className="text-muted">Day hike</dt>
-                          <dd>
-                            {[
-                              trip.dayHikeName,
-                              trip.dayHikeMiles != null && `${trip.dayHikeMiles} mi`,
-                              trip.dayHikeGainFt != null && `${trip.dayHikeGainFt.toLocaleString()} ft gain`,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </dd>
-                        </>
-                      )}
+                      {dayHikes.map((h, i) => {
+                        const score = difficulty(h.miles, h.gainFt, h.highPointFt)
+                        return (
+                          <Fragment key={h.id}>
+                            <dt className="text-muted">{i === 0 ? (dayHikes.length > 1 ? 'Day hikes' : 'Day hike') : <span className="sr-only">Day hike</span>}</dt>
+                            <dd className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span>
+                                {[h.name, h.miles != null && `${h.miles} mi`, h.gainFt != null && `${h.gainFt.toLocaleString()} ft gain`].filter(Boolean).join(' · ')}
+                              </span>
+                              {score && <DifficultyBadge value={score} />}
+                            </dd>
+                          </Fragment>
+                        )
+                      })}
                     </dl>
                   )}
                   {trip.notes && <p className="mt-2 text-[15px]">{trip.notes}</p>}
@@ -103,8 +110,31 @@ export default async function HistoryPage() {
               </div>
             </Card>
           </li>
-        ))}
+          )
+        })}
       </ol>
+
+      {trips.length > 0 && (
+        <section className="mt-8" aria-labelledby="difficulty-key">
+          <h2 id="difficulty-key" className="mb-2 text-lg font-semibold">
+            How difficulty is scored
+          </h2>
+          <Card className="text-sm">
+            <p>
+              The Shenandoah score is the square root of twice the miles times the feet of gain. Above 8,000 ft it is raised by 10%, plus 5% for every 1,000
+              ft higher: the camp elevation for a hike in, the high point for a day hike.
+            </p>
+            <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+              {TIERS.map((t) => (
+                <li key={t.tier} className="flex items-center gap-1.5">
+                  <DifficultyBadge value={{ score: t.from, tier: t.tier, label: t.label, adjusted: true, multiplier: 1 }} scoreless />
+                  <span className="text-muted">{t.range}</span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+        </section>
+      )}
 
       {stats.length > 0 && (
         <section className="mt-8">
@@ -134,7 +164,7 @@ export default async function HistoryPage() {
             </table>
           </div>
           <p className="mt-2 text-xs text-muted">
-            Trail miles count the hike in and out. Gain counts the hike in. Day hikes are not included. Difficulty is the Shenandoah rating for the hike in.
+            Trail miles count the hike in and out. Gain counts the hike in. Day hikes are not included.
           </p>
         </section>
       )}

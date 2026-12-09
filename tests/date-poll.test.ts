@@ -21,7 +21,7 @@ import { freshDb, seedMember } from './db'
 import type { Db } from '@/db'
 import { auditLog } from '@/db/schema'
 import { weekday } from '@/lib/dates'
-import { createTrip, getActiveTrip, getDatePoll, listBlackouts } from '@/server/trips'
+import { blackoutsFor, createTrip, generateDateOptions, getActiveTrip, getDatePoll, getWorldCupFinal, listBlackouts, setWorldCupFinal } from '@/server/trips'
 import { getDatePrompt, getTodos } from '@/server/dashboard'
 import {
   addBlackout,
@@ -391,5 +391,53 @@ describe('locking', () => {
     expect(await getActiveTrip()).toMatchObject({ startDate: null, endDate: null, stage: 'dates' })
     as(ann)
     expect(await respondToDate(o2.id, 'yes')).toMatchObject({ ok: true })
+  })
+})
+
+describe('dates to avoid that repeat, and the World Cup', () => {
+  it('a yearly date rules out the same window in a later year without being added again', async () => {
+    expect(await addBlackout(form({ startDate: '2027-07-30', endDate: '', note: 'Jason: Birthday - kid', yearly: 'yes' }))).toMatchObject({
+      ok: true,
+      data: expect.stringContaining('Added Jul 30, every year (1 day).'),
+    })
+    expect((await listBlackouts())[0]).toMatchObject({ startDate: '2027-07-30', yearly: true })
+    expect((await blackoutsFor(2028)).map((b) => [b.startDate, b.note])).toEqual([['2028-07-30', 'Jason: Birthday - kid']])
+    // Summer 2028, Wednesday to Sunday: Jul 26 - 30 touches the birthday and is left out.
+    const made = await generateDateOptions(admin.id, tripId, { from: '2028-07-01', to: '2028-08-10', startWeekday: 3, nights: 4 })
+    const { options } = await getDatePoll(tripId, admin.id)
+    expect(made).toBeTruthy()
+    expect(options.map((o) => o.startDate)).toEqual(['2028-07-05', '2028-07-12', '2028-07-19', '2028-08-02'])
+  })
+
+  it('a one-off date stays in its own year', async () => {
+    await addBlackout(form({ startDate: '2027-07-10', endDate: '2027-07-20', note: "Mom's 80th" }))
+    expect(await blackoutsFor(2027)).toHaveLength(1)
+    expect(await blackoutsFor(2028)).toHaveLength(0)
+  })
+
+  it('treats the World Cup final weekend as a date to avoid, in World Cup years only', async () => {
+    expect(await getWorldCupFinal(2027)).toBeNull()
+    expect(await getWorldCupFinal(2026)).toEqual({ startDate: '2026-07-18', endDate: '2026-07-19' })
+    // 2030 is a World Cup year whose final weekend is not known until an admin sets it.
+    expect(await getWorldCupFinal(2030)).toBeNull()
+    expect(await blackoutsFor(2030)).toEqual([])
+    await setWorldCupFinal(admin.id, 2030, { startDate: '2030-07-20', endDate: '2030-07-21' })
+    expect(await blackoutsFor(2030)).toMatchObject([{ startDate: '2030-07-20', endDate: '2030-07-21', note: 'World Cup final weekend', blocking: true }])
+    await generateDateOptions(admin.id, tripId, { from: '2030-07-01', to: '2030-07-31', startWeekday: 3, nights: 4 })
+    expect((await getDatePoll(tripId, admin.id)).options.map((o) => o.startDate)).toEqual(['2030-07-03', '2030-07-10', '2030-07-24'])
+    await expect(setWorldCupFinal(admin.id, 2027, { startDate: '2027-07-17', endDate: '2027-07-18' })).rejects.toThrow('2027 is not a World Cup year')
+  })
+
+  it('tells voters when an option added by hand touches a date to avoid', async () => {
+    await addBlackout(form({ startDate: '2027-07-30', endDate: '', note: 'Jason: Birthday - kid', yearly: 'yes' }))
+    await addBlackout(form({ startDate: '2027-06-03', endDate: '', note: 'Rufus: Birthday', blocking: 'no', yearly: 'yes' }))
+    await addDateOptionByHand(form({ startDate: '2027-07-28', endDate: '2027-08-01' }))
+    await addDateOptionByHand(form({ startDate: '2027-06-02', endDate: '2027-06-06' }))
+    await changeStage('dates')
+    const prompt = await getDatePrompt((await getActiveTrip())!, ann.id)
+    expect(prompt!.options.map((o) => [o.startDate, o.conflicts.map((c) => c.note), o.notes.map((n) => n.note)])).toEqual([
+      ['2027-06-02', [], ['Rufus: Birthday']],
+      ['2027-07-28', ['Jason: Birthday - kid'], []],
+    ])
   })
 })

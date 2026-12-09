@@ -1,9 +1,11 @@
-import { Lock } from 'lucide-react'
+import { Lock, Trophy } from 'lucide-react'
 import { requireMember } from '@/server/session'
-import { getActiveTrip, getDatePoll, listBlackouts } from '@/server/trips'
+import { blackoutsFor, getActiveTrip, getDatePoll, getWorldCupFinal } from '@/server/trips'
 import { Badge, Card, Empty, PageHeader } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { overlaps, rangeLabel, shortDate } from '@/lib/dates'
+import { DateFlags } from '@/components/date-flags'
+import { isWorldCupYear } from '@/lib/world-cup'
 import { DateChoice } from './date-row'
 import { lockDateOption, unlockTripDates } from './actions'
 
@@ -14,16 +16,17 @@ export default async function DatesPage() {
   const trip = await getActiveTrip()
   if (!trip) return <Empty>No trip is being planned yet.</Empty>
 
-  const [poll, blackouts] = await Promise.all([getDatePoll(trip.id, member.id), listBlackouts()])
+  const [poll, thisYear, worldCupFinal] = await Promise.all([getDatePoll(trip.id, member.id), blackoutsFor(trip.year), getWorldCupFinal(trip.year)])
   const locked = trip.startDate && trip.endDate ? { startDate: trip.startDate, endDate: trip.endDate } : null
   const isAdmin = member.role === 'admin'
   const top = poll.ranked.filter((r) => r.yes + r.maybe > 0).slice(0, 3)
   const answered = poll.options.filter((o) => o.mine).length
-  const thisYear = blackouts.filter((b) => b.startDate.startsWith(String(trip.year)) || b.endDate.startsWith(String(trip.year)))
   const yearBlackouts = thisYear.filter((b) => b.blocking)
   // Dates worth knowing about that did not rule a window out; shown on each window they touch.
   const notes = thisYear.filter((b) => !b.blocking)
   const notesOn = (o: { startDate: string; endDate: string }) => notes.filter((b) => overlaps(o, b))
+  // Windows that touch a date to avoid are left out when the poll is built; one added by hand can still touch one.
+  const conflictsOn = (o: { startDate: string; endDate: string }) => yearBlackouts.filter((b) => overlaps(o, b))
 
   return (
     <div>
@@ -52,6 +55,18 @@ export default async function DatesPage() {
             </div>
           )}
         </Card>
+      )}
+
+      {isWorldCupYear(trip.year) && !locked && (
+        <p className="mb-5 flex items-start gap-2.5 rounded-xl border border-gold bg-gold-soft/60 px-4 py-3 text-sm text-bark">
+          <Trophy size={18} className="mt-0.5 shrink-0" aria-hidden />
+          <span>
+            <span className="font-semibold">{trip.year} is a World Cup year.</span>{' '}
+            {worldCupFinal
+              ? `The final is on the weekend of ${rangeLabel(worldCupFinal)}. Avoid it: any window that touches it is marked below.`
+              : 'Avoid the weekend of the final, usually in mid-July. The exact dates are not set yet.'}
+          </span>
+        </p>
       )}
 
       {!poll.options.length ? (
@@ -83,14 +98,7 @@ export default async function DatesPage() {
                         <span className="font-semibold text-pine">{o.yes} yes</span> · {o.maybe} maybe · {o.no} no
                       </p>
                     </div>
-                    {notesOn(o).length > 0 && (
-                      <p className="mb-2 rounded-md bg-gold-soft px-2.5 py-1.5 text-sm text-bark">
-                        Heads up, not a blocker:{' '}
-                        {notesOn(o)
-                          .map((b) => `${rangeLabel(b)}${b.note ? ` (${b.note})` : ''}`)
-                          .join('; ')}
-                      </p>
-                    )}
+                    <DateFlags conflicts={conflictsOn(o)} notes={notesOn(o)} />
                     <DateChoice optionId={o.id} mine={o.mine} disabled={!!locked} />
                     {(o.yesNames.length > 0 || o.maybeNames.length > 0) && (
                       <p className="mt-2 text-xs text-muted">
@@ -141,7 +149,7 @@ export default async function DatesPage() {
             </Card>
             {yearBlackouts.length > 0 && (
               <Card>
-                <h2 className="text-base font-semibold">Already ruled out</h2>
+                <h2 className="text-base font-semibold">Dates to avoid</h2>
                 <ul className="mt-2 space-y-1 text-sm text-muted">
                   {yearBlackouts.map((b) => (
                     <li key={b.id}>

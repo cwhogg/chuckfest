@@ -4,6 +4,7 @@ import { requireMember } from '@/server/session'
 import { getActiveTrip, getBackups, getVotes } from '@/server/trips'
 import { listSites } from '@/server/sites'
 import { ButtonLink, PageHeader } from '@/components/ui'
+import { siteDifficulty } from '@/lib/shenandoah'
 import { SitesBrowser, type SiteRow } from './sites-browser'
 
 export const metadata = { title: 'Sites' }
@@ -30,6 +31,7 @@ export default async function SitesPage() {
       distanceMiles: s.distanceMiles,
       elevationGainFt: s.elevationGainFt,
       totalScore: s.totalScore,
+      difficulty: siteDifficulty(s),
       rankingNotes: s.rankingNotes,
       votes: siteVotes.length,
       voters: siteVotes.map((v) => v.name),

@@ -55,26 +55,28 @@ export default async function AdminHistoryPage() {
           </Field>
         </div>
         <div className="grid gap-3 sm:grid-cols-4">
-          <div className="sm:col-span-3">
-            <Field label="First-night campground" hint="Where the group camped before the hike in.">
+          <div className="sm:col-span-4">
+            <Field label="First-night campground" hint="Where the group camped before the hike in. The difficulty score is worked out from the miles, gain and camp elevation above.">
               <input name="campground" defaultValue={f('campground')} className={inputClass} />
             </Field>
           </div>
-          <Field label="Difficulty" hint="Shenandoah rating.">
-            <input name="difficultyRating" type="number" defaultValue={f('difficultyRating')} className={inputClass} />
-          </Field>
-          <div className="sm:col-span-2">
-            <Field label="Day hike">
-              <input name="dayHikeName" defaultValue={f('dayHikeName')} className={inputClass} />
-            </Field>
-          </div>
-          <Field label="Day hike miles">
-            <input name="dayHikeMiles" type="number" step="any" defaultValue={f('dayHikeMiles')} className={inputClass} />
-          </Field>
-          <Field label="Day hike gain (ft)">
-            <input name="dayHikeGainFt" type="number" defaultValue={f('dayHikeGainFt')} className={inputClass} />
-          </Field>
         </div>
+        <fieldset>
+          <legend className="text-sm font-semibold">Day hikes</legend>
+          <p className="mb-1 text-xs text-muted">
+            Give the high point to adjust the difficulty score for altitude. Leave a name empty to remove that hike.
+          </p>
+          <div className="space-y-2">
+            {[...(t?.dayHikes ?? []), null].map((h, i) => (
+              <div key={h?.id ?? 'new'} className="grid grid-cols-3 gap-2 sm:grid-cols-[2fr_1fr_1fr_1fr]">
+                <input name={`dayHike${i}Name`} defaultValue={h?.name ?? ''} placeholder={h ? 'Name' : 'Add a day hike'} aria-label="Day hike name" className={`${inputClass} col-span-3 sm:col-span-1`} />
+                <input name={`dayHike${i}Miles`} type="number" step="any" defaultValue={h?.miles ?? ''} placeholder="Miles" aria-label="Day hike miles" className={inputClass} />
+                <input name={`dayHike${i}GainFt`} type="number" defaultValue={h?.gainFt ?? ''} placeholder="Gain (ft)" aria-label="Day hike gain in feet" className={inputClass} />
+                <input name={`dayHike${i}HighPointFt`} type="number" defaultValue={h?.highPointFt ?? ''} placeholder="High point (ft)" aria-label="Day hike high point in feet" className={inputClass} />
+              </div>
+            ))}
+          </div>
+        </fieldset>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Photo album link">
             <input name="albumUrl" defaultValue={f('albumUrl')} className={inputClass} />

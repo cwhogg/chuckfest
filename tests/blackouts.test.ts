@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_BLACKOUT_DAYS, checkBlackout, daysInRange, parseBlackouts } from '@/lib/blackouts'
+import { MAX_BLACKOUT_DAYS, checkBlackout, daysInRange, inYear, parseBlackouts } from '@/lib/blackouts'
 import { longDate, monthTitle, monthWeeks, pickDay, shiftDay, shiftMonth } from '@/lib/calendar'
 
 it('parses single days, ranges, US dates, notes and CSV', () => {
@@ -96,5 +96,33 @@ describe('the calendar', () => {
     expect(pickDay(one, '2027-07-08')).toEqual({ start: '2027-07-08', end: '2027-07-10' })
     expect(pickDay(one, '2027-07-10')).toEqual({ start: '2027-07-10', end: '2027-07-10' })
     expect(pickDay({ start: '2027-07-10', end: '2027-07-12' }, '2027-08-01')).toEqual({ start: '2027-08-01', end: '' })
+  })
+})
+
+describe('dates that repeat every year', () => {
+  const rows = [
+    { startDate: '2027-06-25', endDate: '2027-06-25', note: "Brett: kid's birthday", yearly: true },
+    { startDate: '2027-07-10', endDate: '2027-07-20', note: "Mom's 80th", yearly: false },
+    { startDate: '2024-02-29', endDate: '2024-02-29', note: 'Leap day birthday', yearly: true },
+    { startDate: '2027-12-30', endDate: '2028-01-02', note: 'New Year', yearly: true },
+  ]
+
+  it('moves a yearly date to the year asked for and keeps a one-off date in its own year', () => {
+    expect(inYear(rows, 2027).map((r) => [r.startDate, r.endDate])).toEqual([
+      ['2027-02-28', '2027-02-28'],
+      ['2027-06-25', '2027-06-25'],
+      ['2027-07-10', '2027-07-20'],
+      ['2027-12-30', '2028-01-02'],
+    ])
+    expect(inYear(rows, 2028).map((r) => [r.startDate, r.endDate])).toEqual([
+      ['2028-02-29', '2028-02-29'],
+      ['2028-06-25', '2028-06-25'],
+      ['2028-12-30', '2029-01-02'],
+    ])
+  })
+
+  it('leaves the stored rows untouched', () => {
+    inYear(rows, 2030)
+    expect(rows[0].startDate).toBe('2027-06-25')
   })
 })

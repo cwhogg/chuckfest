@@ -50,6 +50,10 @@ export function describeAction(action: string, details: Details, names: { member
       return 'Updated the trip logistics'
     case 'blackouts.add':
       return `Added ${plural(num(details.count) || 1, 'blackout date entry').replace('entrys', 'entries')}`
+    case 'blackouts.yearly':
+      return details.yearly ? 'Set a date to avoid to repeat every year' : 'Set a date to avoid to apply to one year only'
+    case 'dates.world_cup':
+      return details.cleared ? 'Cleared the World Cup final weekend' : `Set the World Cup final weekend to ${str(details.startDate)}`
     case 'blackouts.remove':
       return 'Removed a blackout date entry'
     case 'dates.generate':

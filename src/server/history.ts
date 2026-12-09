@@ -1,7 +1,7 @@
 import 'server-only'
 import { asc, desc, eq } from 'drizzle-orm'
 import { db } from '@/db'
-import { members, pastTripAttendees, pastTrips, sites } from '@/db/schema'
+import { members, pastTripAttendees, pastTripDayHikes, pastTrips, sites } from '@/db/schema'
 
 export async function listPastTrips() {
   const trips = await db
@@ -14,7 +14,8 @@ export async function listPastTrips() {
     .from(pastTripAttendees)
     .innerJoin(members, eq(members.id, pastTripAttendees.memberId))
     .orderBy(asc(members.name))
-  return trips.map((t) => ({ ...t, attendees: attendees.filter((a) => a.pastTripId === t.trip.id) }))
+  const dayHikes = await db.select().from(pastTripDayHikes).orderBy(asc(pastTripDayHikes.position), asc(pastTripDayHikes.name))
+  return trips.map((t) => ({ ...t, attendees: attendees.filter((a) => a.pastTripId === t.trip.id), dayHikes: dayHikes.filter((h) => h.pastTripId === t.trip.id) }))
 }
 
 export type MemberStats = { memberId: string; name: string; trips: number; miles: number; gainFt: number; years: number[]; streak: number }
@@ -48,13 +49,17 @@ export function memberStats(trips: Awaited<ReturnType<typeof listPastTrips>>): M
 
 export type PastTripInput = Omit<typeof pastTrips.$inferInsert, 'id' | 'createdAt' | 'legacyId'>
 
-export async function savePastTrip(id: string | null, input: PastTripInput, attendeeIds: string[]) {
+export type DayHikeInput = { name: string; miles: number | null; gainFt: number | null; highPointFt: number | null }
+
+export async function savePastTrip(id: string | null, input: PastTripInput, attendeeIds: string[], dayHikes: DayHikeInput[] = []) {
   const tripId = id
     ? (await db.update(pastTrips).set(input).where(eq(pastTrips.id, id)).returning())[0]?.id
     : (await db.insert(pastTrips).values(input).returning())[0].id
   if (!tripId) throw new Error('Unknown trip')
   await db.delete(pastTripAttendees).where(eq(pastTripAttendees.pastTripId, tripId))
   if (attendeeIds.length) await db.insert(pastTripAttendees).values(attendeeIds.map((memberId) => ({ pastTripId: tripId, memberId })))
+  await db.delete(pastTripDayHikes).where(eq(pastTripDayHikes.pastTripId, tripId))
+  if (dayHikes.length) await db.insert(pastTripDayHikes).values(dayHikes.map((h, position) => ({ ...h, pastTripId: tripId, position })))
   return tripId
 }
 

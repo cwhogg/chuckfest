@@ -210,6 +210,8 @@ export const blackoutDates = pgTable('blackout_dates', {
   note: text('note'),
   /** False for a date worth knowing about that should not rule out a trip window. */
   blocking: boolean('blocking').notNull().default(true),
+  /** True for a date that comes round every year (a birthday): the month and day count, the year does not. */
+  yearly: boolean('yearly').notNull().default(false),
   createdAt: createdAt(),
 })
 
@@ -440,7 +442,8 @@ export const pastTrips = pgTable('past_trips', {
   campElevationFt: integer('camp_elevation_ft'),
   /** Where the group camped the night before the hike in. */
   campground: text('campground'),
-  /** How hard the hike in was, on the Shenandoah scale the group keeps in its trip spreadsheet. */
+  // The next four are no longer read: difficulty is worked out from miles, gain and camp elevation
+  // (src/lib/shenandoah.ts) and day hikes live in past_trip_day_hikes. They are dropped in the next migration.
   difficultyRating: integer('difficulty_rating'),
   dayHikeName: text('day_hike_name'),
   dayHikeMiles: doublePrecision('day_hike_miles'),
@@ -454,6 +457,24 @@ export const pastTrips = pgTable('past_trips', {
   legacyId: text('legacy_id').unique(),
   createdAt: createdAt(),
 })
+
+/** Day hikes done from camp on a past trip; a trip can have several. */
+export const pastTripDayHikes = pgTable(
+  'past_trip_day_hikes',
+  {
+    id: id(),
+    pastTripId: text('past_trip_id')
+      .notNull()
+      .references(() => pastTrips.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    miles: doublePrecision('miles'),
+    gainFt: integer('gain_ft'),
+    /** The highest point reached, for the altitude adjustment in the difficulty score. */
+    highPointFt: integer('high_point_ft'),
+    position: integer('position').notNull().default(0),
+  },
+  (t) => [index('past_trip_day_hikes_trip_idx').on(t.pastTripId)],
+)
 
 export const pastTripAttendees = pgTable(
   'past_trip_attendees',

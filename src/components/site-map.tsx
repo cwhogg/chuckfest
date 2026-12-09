@@ -5,7 +5,7 @@ import L from 'leaflet'
 import * as esri from 'esri-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { Layers, X } from 'lucide-react'
-import { BASEMAP, LAYER_GROUPS, MAP_LAYERS, SMOKE_COLORS, type LayerDef } from '@/lib/map-layers'
+import { BASEMAP, LAYER_GROUPS, MAP_LAYERS, SMOKE_COLORS, recolored, swatch, type LayerDef } from '@/lib/map-layers'
 import { cn } from './ui'
 
 export type MapSite = {
@@ -34,7 +34,7 @@ function makeOverlay(def: LayerDef, onSmoke: (note: string) => void): L.Layer {
       where: def.where,
       simplifyFactor: 0.5,
       precision: 5,
-      style: () => ({ color: def.color, weight: 1.5, fillColor: def.color, fillOpacity: 0.22 }),
+      style: () => ({ color: def.outline ?? def.color, weight: def.weight ?? 1.5, fillColor: def.color, fillOpacity: def.fillOpacity ?? 0.22 }),
       onEachFeature: (feature, layer) => {
         const props = Object.fromEntries(Object.entries(feature.properties ?? {}).map(([k, v]) => [k, typeof v === 'string' ? esc(v) : v]))
         layer.bindPopup(def.popup(props))
@@ -42,7 +42,8 @@ function makeOverlay(def: LayerDef, onSmoke: (note: string) => void): L.Layer {
     } as esri.FeatureLayerOptions)
   }
   if (def.kind === 'dynamic') {
-    return esri.dynamicMapLayer({ url: def.url, layers: def.layers, opacity: def.opacity, minZoom: def.minZoom } as esri.DynamicMapLayerOptions)
+    const dynamicLayers = def.color && def.layers ? recolored(def.layers, def.color) : undefined
+    return esri.dynamicMapLayer({ url: def.url, layers: def.layers, dynamicLayers, opacity: def.opacity, minZoom: def.minZoom } as esri.DynamicMapLayerOptions)
   }
   // Smoke: our own GeoJSON route
   const group = L.geoJSON(undefined, {
@@ -186,16 +187,28 @@ export function SiteMap({
           {LAYER_GROUPS.map((group) => (
             <fieldset key={group} className="mt-2">
               <legend className="text-xs font-semibold uppercase tracking-wide text-muted">{group}</legend>
-              {MAP_LAYERS.filter((l) => l.group === group).map((l) => (
+              {MAP_LAYERS.filter((l) => l.group === group).map((l) => {
+                const color = swatch(l)
+                return (
                 <label key={l.id} className="flex cursor-pointer items-start gap-2 py-1.5">
                   <input type="checkbox" className="mt-1 h-4 w-4 accent-pine" checked={active.includes(l.id)} onChange={() => toggle(l.id)} />
                   <span>
-                    <span className="block text-sm font-semibold text-ink">{l.label}</span>
+                    <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                      {color && (
+                        <span
+                          aria-hidden
+                          className="inline-block h-3 w-3 shrink-0 rounded-sm border-2"
+                          style={{ borderColor: color.outline, backgroundColor: `color-mix(in srgb, ${color.fill} 40%, transparent)` }}
+                        />
+                      )}
+                      {l.label}
+                    </span>
                     <span className="block text-xs text-muted">{l.hint}</span>
                     {l.kind === 'smoke' && active.includes(l.id) && smokeNote && <span className="block text-xs font-semibold text-ink">{smokeNote}</span>}
                   </span>
                 </label>
-              ))}
+                )
+              })}
             </fieldset>
           ))}
           <p className="mt-2 border-t border-line pt-2 text-xs text-muted">
