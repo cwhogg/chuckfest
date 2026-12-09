@@ -18,7 +18,7 @@ export async function shareTracks(name: string, data: unknown) {
   return attempt(async () => {
     const { admin, trip } = await ctx()
     await addTripTrack(admin.id, trip.id, String(name ?? ''), data)
-    revalidatePath('/map')
+    revalidatePath('/admin/map')
   })
 }
 
@@ -26,6 +26,6 @@ export async function unshareTracks(id: string) {
   return attempt(async () => {
     const { admin, trip } = await ctx()
     await removeTripTrack(admin.id, trip.id, String(id))
-    revalidatePath('/map')
+    revalidatePath('/admin/map')
   })
 }

@@ -12,6 +12,10 @@ const nextConfig: NextConfig = {
     },
   },
   images: { remotePatterns: [{ protocol: 'https', hostname: '**' }] },
+  async redirects() {
+    // The map moved under Admin.
+    return [{ source: '/map', destination: '/admin/map', permanent: false }]
+  },
   async headers() {
     return [
       // The service worker must never be served stale, or phones keep running an old one.
