@@ -11,6 +11,7 @@ import {
   index,
   primaryKey,
 } from 'drizzle-orm/pg-core'
+import type { GpxData } from '@/lib/gpx'
 
 const id = () =>
   text('id')
@@ -371,33 +372,6 @@ export const lotteryEntries = pgTable('lottery_entries', {
 // Group logistics
 // ---------------------------------------------------------------------------
 
-// gear_items and gear_claims are the first shared-gear list, replaced by the supply tables below.
-// Nothing reads them; they are dropped in the next migration.
-export const gearItems = pgTable('gear_items', {
-  id: id(),
-  tripYearId: text('trip_year_id')
-    .notNull()
-    .references(() => tripYears.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  quantityNeeded: integer('quantity_needed').notNull().default(1),
-  notes: text('notes'),
-  createdAt: createdAt(),
-})
-
-export const gearClaims = pgTable(
-  'gear_claims',
-  {
-    gearItemId: text('gear_item_id')
-      .notNull()
-      .references(() => gearItems.id, { onDelete: 'cascade' }),
-    memberId: text('member_id')
-      .notNull()
-      .references(() => members.id, { onDelete: 'cascade' }),
-    quantity: integer('quantity').notNull().default(1),
-  },
-  (t) => [primaryKey({ columns: [t.gearItemId, t.memberId] })],
-)
-
 /**
  * Shared gear and shared food use one model. A category ("Stove", "Cheese") has a target for each
  * trip. Each member keeps their own items (a gear closet, a pantry) from year to year, and marks
@@ -467,6 +441,26 @@ export const supplyBringing = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.tripYearId, t.itemId] })],
+)
+
+// ---------------------------------------------------------------------------
+// Trail map
+// ---------------------------------------------------------------------------
+
+/** A GPX file an admin attached to a trip: its tracks, routes and waypoints, shown to everyone on the map. */
+export const tripTracks = pgTable(
+  'trip_tracks',
+  {
+    id: id(),
+    tripYearId: text('trip_year_id')
+      .notNull()
+      .references(() => tripYears.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    data: jsonb('data').$type<GpxData>().notNull(),
+    createdById: text('created_by_id').references(() => members.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('trip_tracks_trip_idx').on(t.tripYearId)],
 )
 
 // ---------------------------------------------------------------------------
@@ -558,12 +552,6 @@ export const pastTrips = pgTable('past_trips', {
   campElevationFt: integer('camp_elevation_ft'),
   /** Where the group camped the night before the hike in. */
   campground: text('campground'),
-  // The next four are no longer read: difficulty is worked out from miles, gain and camp elevation
-  // (src/lib/shenandoah.ts) and day hikes live in past_trip_day_hikes. They are dropped in the next migration.
-  difficultyRating: integer('difficulty_rating'),
-  dayHikeName: text('day_hike_name'),
-  dayHikeMiles: doublePrecision('day_hike_miles'),
-  dayHikeGainFt: integer('day_hike_gain_ft'),
   albumUrl: text('album_url'),
   coverPhotoUrl: text('cover_photo_url'),
   /** Who to credit for the cover photo, when it is not the crew's own (e.g. "Name, CC BY-SA 4.0"). */

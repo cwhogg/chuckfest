@@ -57,6 +57,20 @@
       "when": 1796787848260,
       "tag": "0007_gear_food_dose",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796788830050,
+      "tag": "0008_trip_tracks",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796788831448,
+      "tag": "0009_drop_replaced_columns",
+      "breakpoints": true
     }
   ]
 }
