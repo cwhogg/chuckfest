@@ -15,10 +15,10 @@ vi.mock('@/server/notify', () => ({
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { notifications } from '@/db/schema'
-import { runScheduledJobs, sendPollInvites } from '@/server/jobs'
+import { describeDelivery, runScheduledJobs, sendPollInvites, setEmailCopies, wantsEmailCopies } from '@/server/jobs'
 import { pollInvite, pollNudge } from '@/emails/messages'
 import { addAttempt, syncPermitWindows, getPermitPlan } from '@/server/permits'
-import { chooseSite, createTrip, generateDateOptions, getDatePoll, lockDates, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
+import { chooseSite, createTrip, generateDateOptions, getActiveTrip, getDatePoll, lockDates, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
 
 let db: Db
 beforeEach(async () => {
@@ -117,5 +117,61 @@ describe('the date invitation', () => {
   it('leaves the site and attendance invitations as they were, with a readable deadline', () => {
     expect(pollInvite('sites', 2027, '2027-01-31', 'https://x/y').text).toBe("It's time to vote on where we go by Sun Jan 31. It takes about a minute.\n\nVote on sites: https://x/y")
     expect(pollNudge('dates', 2027, '2026-12-31', 'https://x/y').subject).toBe('Reminder: mark which summer dates work for you by Thu Dec 31')
+  })
+})
+
+describe('copies for an admin', () => {
+  const setUp = async () => {
+    const chris = await seedMember(db, { name: 'Chris', role: 'admin', email: 'chris@x.com' })
+    const jason = await seedMember(db, { name: 'Jason', role: 'admin', email: 'jason@x.com' })
+    const ann = await seedMember(db, { name: 'Ann', email: 'ann@x.com' })
+    const trip = await createTrip(chris.id, 2027)
+    await setStage(chris.id, trip.id, 'dates')
+    await generateDateOptions(chris.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
+    // The two admins have answered everything, so a reminder goes to Ann alone.
+    for (const who of [chris, jason]) for (const option of (await getDatePoll(trip.id, who.id)).options) await setDateResponse(who.id, option.id, 'yes')
+    return { chris, jason, ann }
+  }
+
+  it('sends an admin who asked for copies the same email, with their own link and a note of who got it', async () => {
+    const { chris } = await setUp()
+    expect(await wantsEmailCopies(chris.id)).toBe(false)
+    await setEmailCopies(chris.id, true)
+    expect(await wantsEmailCopies(chris.id)).toBe(true)
+
+    const summary = await sendPollInvites('dates', { onlyMissing: true })
+    expect(summary).toMatchObject({ people: 1, reached: 1, copies: 1 })
+    expect(describeDelivery(summary)).toBe('Sent to 1 of 1 member. A copy went to 1 admin.')
+    expect(sent.map((s) => [s.to, s.kind])).toEqual([
+      ['ann@x.com', 'invite_dates'],
+      ['chris@x.com', 'copy_invite_dates'],
+    ])
+    const [real, copy] = sent
+    expect(copy.subject).toBe(real.subject)
+    expect(copy.text).toContain('Admin copy. This email was just sent to 1 member: Ann. The button in this copy is your own sign-in link.')
+    // Each link signs in the person it was sent to: the copy never carries a member's link.
+    const who = (text: string) => new URL(text.split('Update Status: ')[1].split('\n')[0]).searchParams.get('m')
+    expect(who(copy.text!)).toBe(chris.id)
+    expect(who(real.text!)).not.toBe(chris.id)
+  })
+
+  it('sends no copy to an admin who did not ask, who is a recipient anyway, or when nothing was sent', async () => {
+    const { chris, jason, ann } = await setUp()
+    await sendPollInvites('dates', { onlyMissing: true })
+    expect(sent.map((s) => s.to)).toEqual(['ann@x.com'])
+
+    sent.length = 0
+    await setEmailCopies(chris.id, true)
+    await setEmailCopies(jason.id, true)
+    await setEmailCopies(jason.id, false)
+    // Everyone is invited: Chris is a recipient, so he gets the real one and no second copy.
+    await sendPollInvites('dates')
+    expect(sent.filter((s) => s.to === 'chris@x.com').map((s) => s.kind)).toEqual(['invite_dates'])
+    expect(sent.some((s) => s.kind.startsWith('copy_'))).toBe(false)
+
+    sent.length = 0
+    for (const option of (await getDatePoll((await getActiveTrip())!.id, ann.id)).options) await setDateResponse(ann.id, option.id, 'no')
+    expect(await sendPollInvites('dates', { onlyMissing: true })).toMatchObject({ people: 0, copies: 0 })
+    expect(sent).toEqual([])
   })
 })

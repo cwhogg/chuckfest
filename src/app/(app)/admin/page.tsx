@@ -6,13 +6,14 @@ import { Button, Card, Field, inputClass, cn } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { sendingProblems } from '@/server/health'
-import { announce, changeStage, changeStageFromForm, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
+import { wantsEmailCopies } from '@/server/jobs'
+import { announce, changeStage, changeStageFromForm, copyMeOnEmails, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
 
 export const metadata = { title: 'Admin' }
 
 export default async function AdminTripPage() {
-  await requireAdmin()
-  const [trip, problems] = await Promise.all([getActiveTrip(), sendingProblems()])
+  const admin = await requireAdmin()
+  const [trip, problems, getsCopies] = await Promise.all([getActiveTrip(), sendingProblems(), wantsEmailCopies(admin.id)])
   const warnings = problems.length > 0 && (
     <Card className="border-ember bg-ember-soft">
       <h2 className="text-base font-semibold text-ember">Messages may not be reaching people</h2>
@@ -185,6 +186,20 @@ export default async function AdminTripPage() {
       <Card>
         <h2 className="text-lg font-semibold">Invite and remind</h2>
         <p className="text-sm text-muted">Each message includes the member&apos;s one-tap sign-in link.</p>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2 text-sm">
+          <p>
+            {getsCopies ? (
+              <>
+                <span className="font-semibold text-pine">You get a copy</span> of every email sent from here, so you can see what members received.
+              </>
+            ) : (
+              'Want to see exactly what members receive?'
+            )}
+          </p>
+          <ActionButton action={copyMeOnEmails.bind(null, !getsCopies)} variant="quiet" size="sm">
+            {getsCopies ? 'Stop my copies' : 'Email me a copy of everything sent from here'}
+          </ActionButton>
+        </div>
         <div className="mt-3 divide-y divide-line">
           {(
             [

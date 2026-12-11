@@ -32,6 +32,8 @@ export function describeAction(action: string, details: Details, names: { member
       if (!device || device === 'Unknown device') return `Signed in${via}`
       return `Signed in${via} on ${/^[aeiou]/i.test(device) ? 'an' : 'a'} ${device}`
     }
+    case 'admin.email_copies':
+      return details.on ? 'Asked for a copy of every email sent from Admin' : 'Stopped getting copies of emails sent from Admin'
     case 'email.open':
       return `Opened the email "${str(details.subject)}"`
     case 'dates.answer':

@@ -1,9 +1,10 @@
 import 'server-only'
 import { and, eq, gt, inArray, like, sql } from 'drizzle-orm'
 import { db } from '@/db'
-import { attendance, dateOptions, dateResponses, lotteryEntries, members, notifications, permitAttempts, siteVotes, sites } from '@/db/schema'
+import { attendance, dateOptions, dateResponses, lotteryEntries, members, notifications, permitAttempts, settings, siteVotes, sites } from '@/db/schema'
 import { addDays, alarmLabel, pacificInstant, permitAlarms } from '@/lib/permits'
 import {
+  adminCopy,
   emergencyTripPlan,
   lotteryReminder,
   permitAlarm,
@@ -42,7 +43,7 @@ export async function deliver(member: Member, msg: Message, kind: string, dedupe
   return results
 }
 
-export type DeliverySummary = { people: number; reached: number; failed: number; notSent: number }
+export type DeliverySummary = { people: number; reached: number; failed: number; notSent: number; /** Copies sent to admins who asked for one. */ copies?: number }
 
 /** One entry per person: reached on any channel, failed on every channel tried, or nothing sent. */
 export function summarize(perPerson: SendResult[][]): DeliverySummary {
@@ -60,10 +61,41 @@ export function describeDelivery(s: DeliverySummary): string {
   const parts = [`Sent to ${s.reached} of ${s.people} ${s.people === 1 ? 'member' : 'members'}.`]
   if (s.failed) parts.push(`${s.failed} failed: see Admin → Messages for the reason.`)
   if (s.notSent) parts.push(`${s.notSent} not sent (notifications off, sending switched off, or already sent this minute).`)
+  if (s.copies) parts.push(`A copy went to ${s.copies} ${s.copies === 1 ? 'admin' : 'admins'}.`)
   return parts.join(' ')
 }
 
 const activeMembers = () => db.select().from(members).where(eq(members.isActive, true))
+
+// --- Copies for admins -------------------------------------------------------
+// An admin can ask for a copy of every email sent from the Admin pages, to see exactly what
+// members received. The list of who asked lives in the settings table.
+const COPIES_KEY = 'admin.emailCopies'
+
+async function copyList(): Promise<string[]> {
+  const [row] = await db.select().from(settings).where(eq(settings.key, COPIES_KEY))
+  return Array.isArray(row?.value) ? (row.value as unknown[]).filter((v): v is string => typeof v === 'string') : []
+}
+
+export async function wantsEmailCopies(memberId: string): Promise<boolean> {
+  return (await copyList()).includes(memberId)
+}
+
+export async function setEmailCopies(memberId: string, on: boolean) {
+  const others = (await copyList()).filter((id) => id !== memberId)
+  const value = on ? [...others, memberId] : others
+  await db.insert(settings).values({ key: COPIES_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } })
+}
+
+/** Active admins who asked for copies and are not already getting this email themselves. */
+async function copyAdmins(alreadyGetting: { id: string }[]): Promise<Member[]> {
+  const asked = await copyList()
+  if (!asked.length) return []
+  const admins = (await activeMembers()).filter((m) => m.role === 'admin' && asked.includes(m.id))
+  return admins.filter((a) => !alreadyGetting.some((t) => t.id === a.id))
+}
+
+const nameList = (people: { name: string }[]) => people.map((p) => p.name).sort().join(', ')
 
 /** Members who still owe an answer: for dates, anyone who has not answered every window. */
 async function nonResponders(kind: PollKind, tripId: string): Promise<Member[]> {
@@ -108,7 +140,17 @@ export async function sendPollInvites(kind: PollKind, opts: { onlyMissing?: bool
     const msg = pollInvite(kind, trip.year, deadline, linkFor(m, kind === 'dates' ? '/hello' : POLL_PATH[kind]), { replacesEarlier: alreadySent.has(m.id) })
     results.push(await deliver(m, msg, `invite_${kind}`, `invite:${kind}:${trip.id}:${m.id}:${stamp}`))
   }
-  return summarize(results)
+  // Admins who asked for copies get the same email, unless they are among the recipients already.
+  let copies = 0
+  if (targets.length) {
+    for (const admin of await copyAdmins(targets)) {
+      const same = pollInvite(kind, trip.year, deadline, linkFor(admin, kind === 'dates' ? '/hello' : POLL_PATH[kind]), { replacesEarlier: targets.some((t) => alreadySent.has(t.id)) })
+      const copy = adminCopy(same, `Admin copy. This email was just sent to ${targets.length} ${targets.length === 1 ? 'member' : 'members'}: ${nameList(targets)}. The button in this copy is your own sign-in link.`)
+      const sent = await sendEmail({ kind: `copy_invite_${kind}`, dedupeKey: `copy:invite:${kind}:${trip.id}:${admin.id}:${stamp}`, memberId: admin.id, to: admin.email, subject: copy.subject, html: copy.html, text: copy.text })
+      if (sent.status === 'sent') copies++
+    }
+  }
+  return { ...summarize(results), copies }
 }
 
 const HOUR = 3_600_000

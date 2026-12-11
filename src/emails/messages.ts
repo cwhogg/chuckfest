@@ -22,6 +22,15 @@ function build(heading: string, paragraphs: string[], cta: { label: string; url:
   }
 }
 
+/**
+ * A copy of a message for an admin who asked for one: the same email, with a line under it
+ * saying who the real one went to. Built with the admin's own link, never another member's.
+ */
+export function adminCopy(msg: Message, note: string): Message {
+  const block = `<div style="max-width:520px;margin:0 auto;padding:0 24px 32px;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif"><p style="font-size:13px;line-height:1.5;color:#7a7067;border-top:1px solid #e8dcc8;padding-top:12px;margin:0">${escapeHtml(note)}</p></div>`
+  return { ...msg, html: msg.html.includes('</body>') ? msg.html.replace('</body>', `${block}</body>`) : msg.html + block, text: `${msg.text}\n\n${note}` }
+}
+
 /** Sent to the NEW address when a member changes their email. */
 export function emailChange(url: string): Message {
   return build(

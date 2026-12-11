@@ -109,7 +109,7 @@ describe('sending', () => {
     await db.insert(members).values({ name: 'Quiet', email: 'quiet@x.com', notifyEmail: false })
     await createTrip(admin.id, 2027)
     const summary = await sendPollInvites('dates')
-    expect(summary).toEqual({ people: 4, reached: 2, failed: 1, notSent: 1 })
+    expect(summary).toEqual({ people: 4, reached: 2, failed: 1, notSent: 1, copies: 0 })
     expect(describeDelivery(summary)).toBe(
       'Sent to 2 of 4 members. 1 failed: see Admin → Messages for the reason. 1 not sent (notifications off, sending switched off, or already sent this minute).',
     )
