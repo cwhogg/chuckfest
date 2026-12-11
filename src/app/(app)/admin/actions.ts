@@ -9,6 +9,7 @@ import { adminOrThrow } from '@/server/session'
 import { attempt } from '@/server/result'
 import {
   addBlackouts,
+  audit,
   blackoutsFor,
   addDateOption,
   archiveTrip,
@@ -28,7 +29,7 @@ import {
   updateTripSettings,
 } from '@/server/trips'
 import { checkBlackout, daysInRange, parseBlackouts } from '@/lib/blackouts'
-import { sendPollInvites, deliver, describeDelivery, linkFor, summarize } from '@/server/jobs'
+import { sendPollInvites, deliver, describeDelivery, linkFor, setEmailCopies, summarize } from '@/server/jobs'
 import { decisionLocked, type PollKind } from '@/emails/messages'
 import { listMembers } from '@/server/members'
 import { refreshPermitWindows } from '@/server/permits'
@@ -290,6 +291,16 @@ export async function invite(kind: PollKind, onlyMissing: boolean) {
     const summary = await sendPollInvites(kind, { onlyMissing })
     if (!summary.people) return 'Nobody to send to: everyone has answered.'
     return describeDelivery(summary)
+  })
+}
+
+/** Turn on or off this admin's copy of every email sent from the Admin pages. */
+export async function copyMeOnEmails(on: boolean) {
+  return attempt(async () => {
+    const admin = await adminOrThrow()
+    await setEmailCopies(admin.id, on)
+    await audit(admin.id, 'admin.email_copies', { on })
+    all()
   })
 }
 
