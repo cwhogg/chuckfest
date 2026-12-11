@@ -4,6 +4,7 @@ import { db } from '@/db'
 import { attendance, auditLog, dateOptions, dateResponses, members, sites, siteVotes, type DateResponse } from '@/db/schema'
 import { AUTOMATED } from '@/lib/device'
 import { describeAction } from '@/lib/activity-text'
+import { loadedOnArrival } from '@/lib/email-open'
 import type { Trip } from './trips'
 
 /** Marks entries made for an admin rather than by them at the screen. */
@@ -68,7 +69,8 @@ export async function getActivity(trip: Trip | null, opts: { includeChecks?: boo
     who: (row.memberId && memberName(row.memberId)) || 'Someone no longer on the roster',
     what: describeAction(row.action, row.details, { member: memberName, site: siteName }) + (onBehalf(row.details.note) || (row.details.automated === true && row.action !== 'auth.sign_in' ? ' (an automated test)' : '')),
     automated: isScripted(row),
-    onBehalf: onBehalf(row.details.note) !== '',
+    // Also true for an email's images loaded by the mail service on arrival: nobody did that.
+    onBehalf: onBehalf(row.details.note) !== '' || (row.action === 'email.open' && loadedOnArrival(row.details.secondsAfterSend)),
   }))
   const signIns = log.filter((row) => row.action === 'auth.sign_in' && (opts.includeChecks || row.details.device !== AUTOMATED))
 

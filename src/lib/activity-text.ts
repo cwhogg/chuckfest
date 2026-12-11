@@ -1,4 +1,5 @@
 import { rangeLabel } from './dates'
+import { loadedOnArrival } from './email-open'
 import { STAGE_NAMES } from './stage-guide'
 import type { TripStage } from '@/db/schema'
 
@@ -35,7 +36,9 @@ export function describeAction(action: string, details: Details, names: { member
     case 'admin.email_copies':
       return details.on ? 'Asked for a copy of every email sent from Admin' : 'Stopped getting copies of emails sent from Admin'
     case 'email.open':
-      return `Opened the email "${str(details.subject)}"`
+      return loadedOnArrival(details.secondsAfterSend)
+        ? `Their mail service loaded the email "${str(details.subject)}" as it arrived (not a sign it was read)`
+        : `Opened the email "${str(details.subject)}"`
     case 'dates.answer':
       return `Answered ${ANSWER[str(details.status)] ?? str(details.status)} for ${range(details)}`
     case 'dates.note':

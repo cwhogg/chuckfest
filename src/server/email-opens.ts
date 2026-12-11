@@ -23,7 +23,14 @@ export async function recordEmailOpen(notificationId: string, userAgent?: string
   await db.insert(auditLog).values({
     memberId: mail.memberId,
     action: 'email.open',
-    details: { notificationId, subject: mail.subject ?? '', kind: mail.kind, ...(scripted ? { automated: true } : {}) },
+    details: {
+      notificationId,
+      subject: mail.subject ?? '',
+      kind: mail.kind,
+      // How long after sending the image was loaded: within moments means the mail service, not the person.
+      secondsAfterSend: Math.max(0, Math.round((Date.now() - mail.createdAt.getTime()) / 1000)),
+      ...(scripted ? { automated: true } : {}),
+    },
   })
   return true
 }
