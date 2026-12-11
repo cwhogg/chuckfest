@@ -3,6 +3,8 @@ import { Resend } from 'resend'
 import { and, eq, lt, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { notifications } from '@/db/schema'
+import { openPixelPath, withOpenPixel } from '@/lib/email-open'
+import { siteOrigin } from '@/lib/site-url'
 
 /**
  * The one place messages leave the app. Every send is logged in `notifications`,
@@ -26,7 +28,14 @@ type Base = {
   memberId?: string | null
 }
 
-export type EmailMessage = Base & { to: string; subject: string; html: string; text?: string }
+export type EmailMessage = Base & {
+  to: string
+  subject: string
+  html: string
+  text?: string
+  /** Record when the member opens it (see src/lib/email-open.ts). Only for emails that go to the member themselves. */
+  trackOpen?: boolean
+}
 export type SmsMessage = Base & { to: string; body: string }
 export type SendResult = { status: 'sent' | 'skipped' | 'failed' | 'duplicate'; error?: string }
 
@@ -100,7 +109,7 @@ export async function sendEmail(msg: EmailMessage): Promise<SendResult> {
       to,
       replyTo: process.env.RESEND_REPLY_TO || undefined,
       subject: testMode ? `[TEST → ${msg.to}] ${msg.subject}` : msg.subject,
-      html: msg.html,
+      html: msg.trackOpen && !testMode ? withOpenPixel(msg.html, new URL(openPixelPath(id), siteOrigin()).toString()) : msg.html,
       text: msg.text,
     })
     if (error) throw new Error(error.message)
