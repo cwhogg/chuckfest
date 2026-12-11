@@ -136,12 +136,12 @@ export default async function DatesPage() {
               {top.length ? (
                 <ol className="mt-2 space-y-1.5 text-sm">
                   {top.map((r, i) => (
-                    <li key={r.id} className="flex justify-between gap-2">
-                      <span>
+                    <li key={r.id} className="flex flex-wrap justify-between gap-x-2">
+                      <span className="whitespace-nowrap">
                         {i + 1}. {rangeLabel(r)}
                       </span>
-                      <span className="text-muted">
-                        {r.yes} yes, {r.maybe} maybe
+                      <span className="whitespace-nowrap text-muted">
+                        {r.yes} yes, {r.maybe} maybe, {r.no} no
                       </span>
                     </li>
                   ))}
