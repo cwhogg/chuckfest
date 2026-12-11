@@ -32,6 +32,8 @@ export function describeAction(action: string, details: Details, names: { member
       if (!device || device === 'Unknown device') return `Signed in${via}`
       return `Signed in${via} on ${/^[aeiou]/i.test(device) ? 'an' : 'a'} ${device}`
     }
+    case 'email.open':
+      return `Opened the email "${str(details.subject)}"`
     case 'dates.answer':
       return `Answered ${ANSWER[str(details.status)] ?? str(details.status)} for ${range(details)}`
     case 'dates.note':
@@ -142,4 +144,4 @@ export function describeAction(action: string, details: Details, names: { member
 }
 
 /** Activity that is a member using the app, as opposed to an admin changing the setup. */
-export const MEMBER_ACTIONS = ['auth.sign_in', 'dates.answer', 'sites.vote', 'trip.attendance']
+export const MEMBER_ACTIONS = ['auth.sign_in', 'email.open', 'dates.answer', 'sites.vote', 'trip.attendance']

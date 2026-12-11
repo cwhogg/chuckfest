@@ -34,7 +34,7 @@ export function linkFor(member: Pick<Member, 'id'>, next: string) {
 export async function deliver(member: Member, msg: Message, kind: string, dedupeKey: string): Promise<SendResult[]> {
   const results: SendResult[] = []
   if (member.notifyEmail) {
-    results.push(await sendEmail({ kind, dedupeKey, memberId: member.id, to: member.email, subject: msg.subject, html: msg.html, text: msg.text }))
+    results.push(await sendEmail({ kind, dedupeKey, memberId: member.id, to: member.email, subject: msg.subject, html: msg.html, text: msg.text, trackOpen: true }))
   }
   if (member.notifySms && member.phone) {
     results.push(await sendSms({ kind, dedupeKey, memberId: member.id, to: member.phone, body: msg.sms }))
