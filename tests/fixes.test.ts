@@ -38,7 +38,7 @@ import { eq } from 'drizzle-orm'
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { dateOptions, members, notifications, permitAttempts, sessions, tripYears } from '@/db/schema'
-import { safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
+import { emailLanding, safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
 import { requestSignInLink } from '@/lib/sign-in-request'
 import { addMonths, isClockTime, permitOpensAt } from '@/lib/permits'
 import { emailLinkPath, verifyEmailLink } from '@/server/links'
@@ -374,5 +374,21 @@ describe('error messages', () => {
     expect(friendlyError(Object.assign(new Error('Failed query: insert into "members" ...'), { cause: { code: '23505' } }))).toMatch(/already exists/)
     expect(friendlyError(new Error('Failed query: select 1 params: '))).toMatch(/problem on our side/)
     expect(friendlyError('nope')).toBe('Something went wrong')
+  })
+})
+
+describe('where a link in an email lands', () => {
+  it('shows the landing page first to someone who has never signed in and is headed for the date poll', () => {
+    expect(emailLanding('/dates', false)).toBe('/hello')
+    expect(emailLanding('/hello', false)).toBe('/hello')
+  })
+
+  it('takes everyone else where the link says', () => {
+    expect(emailLanding('/dates', true)).toBe('/dates')
+    // A permit alarm is urgent: it never detours, even on a first visit.
+    expect(emailLanding('/permits', false)).toBe('/permits')
+    expect(emailLanding('/trip', false)).toBe('/trip')
+    expect(emailLanding(undefined, false)).toBe('/')
+    expect(emailLanding('//evil.example', false)).toBe('/')
   })
 })

@@ -12,7 +12,7 @@ import { auditLog, members, sessions, accounts, verifications, notifications } f
 import { sendEmail } from '@/server/notify'
 import { verifyEmailLink } from '@/server/links'
 import { magicLinkEmail } from '@/emails/magic-link'
-import { safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
+import { emailLanding, safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
 import { deviceLabel } from '@/lib/device'
 import { SESSION_LIFETIME } from '@/lib/session-life'
 
@@ -43,7 +43,9 @@ const personalLink = () => ({
         if (!verifyEmailLink(ctx.query.m, Number(ctx.query.e), ctx.query.s)) throw ctx.redirect('/login?error=expired')
         const user = await ctx.context.adapter.findOne<{ id: string; isActive: boolean }>({ model: 'user', where: [{ field: 'id', value: ctx.query.m }] })
         if (!user || !user.isActive) throw ctx.redirect('/login?error=expired')
-        return signInAndRedirect(ctx, user.id, ctx.query.next)
+        // Looked up before signing in, since signing in is itself recorded.
+        const [earlier] = await db.select({ id: auditLog.id }).from(auditLog).where(and(eq(auditLog.memberId, user.id), eq(auditLog.action, 'auth.sign_in'))).limit(1)
+        return signInAndRedirect(ctx, user.id, emailLanding(ctx.query.next, Boolean(earlier)))
       },
     ),
   },
