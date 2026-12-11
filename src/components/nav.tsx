@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { CalendarDays, History, House, MapPinned, Tent } from 'lucide-react'
+import { CalendarDays, History, House, Map as MapIcon, MapPinned, Tent } from 'lucide-react'
 import { cn } from './ui'
 
 const TABS = [
@@ -10,6 +10,7 @@ const TABS = [
   { href: '/dates', label: 'Dates', icon: CalendarDays },
   { href: '/sites', label: 'Sites', icon: MapPinned },
   { href: '/trip', label: 'Trip', icon: Tent },
+  { href: '/map', label: 'Map', icon: MapIcon },
   { href: '/history', label: 'History', icon: History },
 ] as const
 
@@ -26,7 +27,7 @@ export function TopNav() {
           key={t.href}
           href={t.href}
           className={cn(
-            'rounded-lg px-3 py-2 text-sm font-semibold',
+            'rounded-lg px-2.5 py-2 text-sm font-semibold md:px-3',
             isActive(pathname, t.href) ? 'bg-pine-soft text-pine' : 'text-muted hover:text-ink',
           )}
         >
@@ -41,7 +42,7 @@ export function BottomNav() {
   const pathname = usePathname()
   return (
     <nav className="fixed inset-x-0 bottom-0 z-[1000] border-t border-line bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden">
-      <ul className="grid grid-cols-5">
+      <ul className="grid grid-cols-6">
         {TABS.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href)
           return (

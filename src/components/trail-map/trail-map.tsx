@@ -18,6 +18,7 @@ import { Overlays } from './overlays'
 import { deleteRegion, downloadRegion, listRegions, offlineSupported, saveShell, shellSaved, type Progress } from './offline'
 import { MAP_ATTRIBUTION, setUpMapLoading } from './protocol'
 import { TRACKS_BELOW, TRACK_COLORS, trailMapStyle } from './style'
+import { FILL_CLASSES, useFillBelow } from './use-fill'
 
 export type SharedFile = { id: string; name: string; data: GpxData }
 type MapFile = SharedFile & { local: boolean }
@@ -274,20 +275,7 @@ export function TrailMap({
       return next
     })
 
-  // The map fills the screen below whatever sits above it (the page header, the admin tabs).
-  useEffect(() => {
-    const node = anchor.current
-    if (!node) return
-    const measure = () => node.style.setProperty('--map-top', `${Math.round(node.getBoundingClientRect().top + window.scrollY)}px`)
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(document.body)
-    window.addEventListener('resize', measure)
-    return () => {
-      ro.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [])
+  useFillBelow(anchor)
 
   function fit(box: Bbox, animate = true) {
     const m = map.current
@@ -417,7 +405,7 @@ export function TrailMap({
 
   return (
     <div ref={anchor}>
-    <div className="fixed inset-x-0 bottom-[calc(57px+env(safe-area-inset-bottom))] top-[var(--map-top,10.5rem)] isolate sm:relative sm:inset-auto sm:h-[calc(100dvh-var(--map-top,12rem)-1.5rem)] sm:min-h-[26rem] sm:overflow-hidden sm:rounded-xl sm:border sm:border-line">
+    <div className={FILL_CLASSES}>
       <div ref={el} className="h-full w-full bg-[#f1efe4]" role="application" aria-label={`Planning map for ${tripLabel}`} />
 
       {!online && (
