@@ -2,15 +2,23 @@
 
 import { useState, useTransition, type ReactNode } from 'react'
 import type { ActionResult } from '@/server/result'
+import { pageIsCurrent } from '@/lib/freshness'
 import { Button } from './ui'
 
-/** A button that runs a server action, shows progress, and shows any error inline. */
+/**
+ * A button that runs a server action, shows progress, and shows any error inline.
+ *
+ * With `requireCurrent`, the button first checks that this page is the live version of the site.
+ * If the site has been updated since the page loaded, nothing runs and the page reloads: used for
+ * anything that sends messages, so an old tab can never send the old wording.
+ */
 export function ActionButton({
   action,
   children,
   pending,
   confirm,
   onDone,
+  requireCurrent,
   ...buttonProps
 }: {
   action: () => Promise<ActionResult<unknown>>
@@ -18,6 +26,7 @@ export function ActionButton({
   pending?: ReactNode
   confirm?: string
   onDone?: () => void
+  requireCurrent?: boolean
 } & Omit<React.ComponentProps<typeof Button>, 'onClick' | 'children'>) {
   const [isPending, start] = useTransition()
   const [error, setError] = useState<string | null>(null)
@@ -29,6 +38,11 @@ export function ActionButton({
       setError(null)
       setNote(null)
       setAskConfirm(false)
+      if (requireCurrent && !(await pageIsCurrent())) {
+        setError('Nothing was sent: this page is out of date because the site has been updated. Reloading it now. Then press the button again.')
+        setTimeout(() => window.location.reload(), 3500)
+        return
+      }
       try {
         const res = await action()
         if (!res.ok) setError(res.error)
