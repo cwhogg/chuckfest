@@ -48,14 +48,16 @@ const day = (deadline: string) => (/^\d{4}-\d{2}-\d{2}$/.test(deadline) ? shortD
  * trip, so it asks for their "status" and its button opens the landing page (signed in), where
  * one more button takes them to Home. Send it with a link to /hello.
  */
-export function pollInvite(kind: PollKind, year: number, deadline: string | null, url: string): Message {
+export function pollInvite(kind: PollKind, year: number, deadline: string | null, url: string, opts: { replacesEarlier?: boolean } = {}): Message {
   if (kind === 'dates') {
-    return build(
+    const message = build(
       `Chuckfest ${year}: Update your status!`,
       [`It's time to pick a date for Chuckfest ${year}. If you think you might be able to go, please mark your availability! It takes about 30 seconds.`],
       { label: 'Update Status', url },
       `time to pick a date for Chuckfest ${year}. If you might be able to go, mark your availability. One tap:`,
     )
+    // Sent again soon after an earlier invitation: the subject says which of the two to open.
+    return opts.replacesEarlier ? { ...message, subject: `Use this one: ${message.subject}` } : message
   }
   const c = POLL_COPY[kind]
   const by = deadline ? ` by ${day(deadline)}` : ''

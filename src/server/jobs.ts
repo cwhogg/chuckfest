@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, eq, inArray, like, sql } from 'drizzle-orm'
+import { and, eq, gt, inArray, like, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { attendance, dateOptions, dateResponses, lotteryEntries, members, notifications, permitAttempts, siteVotes, sites } from '@/db/schema'
 import { addDays, alarmLabel, pacificInstant, permitAlarms } from '@/lib/permits'
@@ -97,9 +97,15 @@ export async function sendPollInvites(kind: PollKind, opts: { onlyMissing?: bool
   const targets = opts.onlyMissing ? await nonResponders(kind, trip.id) : await activeMembers()
   const stamp = new Date().toISOString().slice(0, 16) // allow a re-send later, block double clicks
   const results: SendResult[][] = []
+  // Anyone who was sent this invitation in the last day is getting a second one in their inbox.
+  const recent = await db
+    .select({ memberId: notifications.memberId })
+    .from(notifications)
+    .where(and(eq(notifications.kind, `invite_${kind}`), eq(notifications.channel, 'email'), eq(notifications.status, 'sent'), gt(notifications.createdAt, new Date(Date.now() - 24 * HOUR))))
+  const alreadySent = new Set(recent.map((r) => r.memberId))
   for (const m of targets) {
     // The date invitation opens the landing page first (see /hello); the others go straight to their poll.
-    const msg = pollInvite(kind, trip.year, deadline, linkFor(m, kind === 'dates' ? '/hello' : POLL_PATH[kind]))
+    const msg = pollInvite(kind, trip.year, deadline, linkFor(m, kind === 'dates' ? '/hello' : POLL_PATH[kind]), { replacesEarlier: alreadySent.has(m.id) })
     results.push(await deliver(m, msg, `invite_${kind}`, `invite:${kind}:${trip.id}:${m.id}:${stamp}`))
   }
   return summarize(results)

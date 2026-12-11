@@ -196,10 +196,10 @@ export default async function AdminTripPage() {
             <div key={kind} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <p className="font-semibold">{label}</p>
               <div className="flex flex-wrap gap-2">
-                <ActionButton action={invite.bind(null, kind, false)} size="sm" confirm={`Invite everyone to the ${label.toLowerCase()}?`}>
+                <ActionButton action={invite.bind(null, kind, false)} requireCurrent size="sm" confirm={`Invite everyone to the ${label.toLowerCase()}?`}>
                   Invite everyone
                 </ActionButton>
-                <ActionButton action={invite.bind(null, kind, true)} size="sm" variant="secondary">
+                <ActionButton action={invite.bind(null, kind, true)} requireCurrent size="sm" variant="secondary">
                   Remind non-responders
                 </ActionButton>
               </div>
@@ -211,13 +211,13 @@ export default async function AdminTripPage() {
       <Card>
         <h2 className="text-lg font-semibold">Announce a decision</h2>
         <div className="mt-3 flex flex-wrap gap-2">
-          <ActionButton action={announce.bind(null, 'dates')} variant="secondary" size="sm" confirm="Tell everyone the dates are set?">
+          <ActionButton action={announce.bind(null, 'dates')} requireCurrent variant="secondary" size="sm" confirm="Tell everyone the dates are set?">
             Dates are set
           </ActionButton>
-          <ActionButton action={announce.bind(null, 'site')} variant="secondary" size="sm" confirm="Tell everyone the site?">
+          <ActionButton action={announce.bind(null, 'site')} requireCurrent variant="secondary" size="sm" confirm="Tell everyone the site?">
             Site is chosen
           </ActionButton>
-          <ActionButton action={announce.bind(null, 'permit')} variant="secondary" size="sm" confirm="Tell everyone we have the permit?">
+          <ActionButton action={announce.bind(null, 'permit')} requireCurrent variant="secondary" size="sm" confirm="Tell everyone we have the permit?">
             Permit secured
           </ActionButton>
         </div>

@@ -39,6 +39,7 @@ import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { dateOptions, members, notifications, permitAttempts, sessions, tripYears } from '@/db/schema'
 import { emailLanding, safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
+import { sameBuild } from '@/lib/freshness'
 import { requestSignInLink } from '@/lib/sign-in-request'
 import { addMonths, isClockTime, permitOpensAt } from '@/lib/permits'
 import { emailLinkPath, verifyEmailLink } from '@/server/links'
@@ -390,5 +391,15 @@ describe('where a link in an email lands', () => {
     expect(emailLanding('/trip', false)).toBe('/trip')
     expect(emailLanding(undefined, false)).toBe('/')
     expect(emailLanding('//evil.example', false)).toBe('/')
+  })
+})
+
+describe('telling a stale tab from a current one', () => {
+  it('compares the build a page came from with the build that is live', () => {
+    expect(sameBuild('a875800', 'a875800')).toBe(true)
+    expect(sameBuild('212ade6', 'a875800')).toBe(false)
+    // Local development has no build id; nothing is ever stale there.
+    expect(sameBuild('dev', 'a875800')).toBe(true)
+    expect(sameBuild('a875800', undefined)).toBe(true)
   })
 })

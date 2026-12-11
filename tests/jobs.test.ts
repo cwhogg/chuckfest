@@ -14,6 +14,7 @@ vi.mock('@/server/notify', () => ({
 
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
+import { notifications } from '@/db/schema'
 import { runScheduledJobs, sendPollInvites } from '@/server/jobs'
 import { pollInvite, pollNudge } from '@/emails/messages'
 import { addAttempt, syncPermitWindows, getPermitPlan } from '@/server/permits'
@@ -93,6 +94,24 @@ describe('the date invitation', () => {
     const link = new URL(mail.text!.split('Update Status: ')[1])
     expect(link.pathname).toBe('/api/auth/email-link')
     expect(link.searchParams.get('next')).toBe('/hello')
+  })
+
+  it('says "Use this one" in the subject when the same person was sent the invitation in the last day', async () => {
+    const admin = await seedMember(db, { role: 'admin', email: 'a@x.com' })
+    const again = await seedMember(db, { email: 'again@x.com' })
+    const trip = await createTrip(admin.id, 2027)
+    await setStage(admin.id, trip.id, 'dates')
+    await generateDateOptions(admin.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
+    // One was sent an invitation a few minutes ago; one a week ago, which is a reminder and not a correction.
+    await db.insert(notifications).values([
+      { kind: 'invite_dates', dedupeKey: 'earlier-1', memberId: again.id, recipient: 'again@x.com', channel: 'email', subject: 'old', status: 'sent' },
+      { kind: 'invite_dates', dedupeKey: 'earlier-2', memberId: admin.id, recipient: 'a@x.com', channel: 'email', subject: 'old', status: 'sent', createdAt: new Date(Date.now() - 7 * 86_400_000) },
+    ])
+    await sendPollInvites('dates', { onlyMissing: true })
+    expect(sent.find((s) => s.to === 'again@x.com')!.subject).toBe('Use this one: Chuckfest 2027: Update your status!')
+    expect(sent.find((s) => s.to === 'a@x.com')!.subject).toBe('Chuckfest 2027: Update your status!')
+    // Only the subject changes; the heading inside the email does not.
+    expect(sent.find((s) => s.to === 'again@x.com')!.html).toContain('>Chuckfest 2027: Update your status!</h1>')
   })
 
   it('leaves the site and attendance invitations as they were, with a readable deadline', () => {

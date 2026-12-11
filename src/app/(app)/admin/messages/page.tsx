@@ -52,7 +52,7 @@ export default async function AdminMessagesPage() {
         </ul>
         <p className="mt-2 text-xs text-muted">These are set as environment variables in Vercel.</p>
         <div className="mt-3">
-          <ActionButton action={sendTestToMe} size="sm" variant="secondary">
+          <ActionButton action={sendTestToMe} requireCurrent size="sm" variant="secondary">
             Send me a test
           </ActionButton>
         </div>

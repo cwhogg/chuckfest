@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
     },
   },
   images: { remotePatterns: [{ protocol: 'https', hostname: '**' }] },
+  // Each build knows which commit it was made from, so an open tab can tell when it is out of date (src/lib/freshness.ts).
+  env: { NEXT_PUBLIC_BUILD_ID: process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev' },
   async headers() {
     return [
       // The service worker must never be served stale, or phones keep running an old one.
