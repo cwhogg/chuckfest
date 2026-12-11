@@ -98,7 +98,8 @@ export async function sendPollInvites(kind: PollKind, opts: { onlyMissing?: bool
   const stamp = new Date().toISOString().slice(0, 16) // allow a re-send later, block double clicks
   const results: SendResult[][] = []
   for (const m of targets) {
-    const msg = pollInvite(kind, trip.year, deadline, linkFor(m, POLL_PATH[kind]))
+    // The date invitation opens the landing page first (see /hello); the others go straight to their poll.
+    const msg = pollInvite(kind, trip.year, deadline, linkFor(m, kind === 'dates' ? '/hello' : POLL_PATH[kind]))
     results.push(await deliver(m, msg, `invite_${kind}`, `invite:${kind}:${trip.id}:${m.id}:${stamp}`))
   }
   return summarize(results)

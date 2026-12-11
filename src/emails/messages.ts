@@ -1,5 +1,5 @@
 import { emailLayout, escapeHtml } from './layout'
-import { rangeLabel } from '@/lib/dates'
+import { rangeLabel, shortDate } from '@/lib/dates'
 
 export type Message = { subject: string; html: string; text: string; sms: string }
 
@@ -40,9 +40,25 @@ const POLL_COPY: Record<PollKind, { ask: string; cta: string }> = {
   attendance: { ask: "tell us if you're in", cta: "I'm in / I'm out" },
 }
 
+/** "Thu Dec 31" for a stored YYYY-MM-DD deadline; anything else is passed through. */
+const day = (deadline: string) => (/^\d{4}-\d{2}-\d{2}$/.test(deadline) ? shortDate(deadline) : deadline)
+
+/**
+ * The invitation to a poll. For dates it is the first thing most members hear about the year's
+ * trip, so it asks for their "status" and its button opens the landing page (signed in), where
+ * one more button takes them to Home. Send it with a link to /hello.
+ */
 export function pollInvite(kind: PollKind, year: number, deadline: string | null, url: string): Message {
+  if (kind === 'dates') {
+    return build(
+      `Chuckfest ${year}: Update your status!`,
+      [`It's time to pick a date for Chuckfest ${year}. If you think you might be able to go, please mark your availability! It takes about 30 seconds.`],
+      { label: 'Update Status', url },
+      `time to pick a date for Chuckfest ${year}. If you might be able to go, mark your availability. One tap:`,
+    )
+  }
   const c = POLL_COPY[kind]
-  const by = deadline ? ` by ${deadline}` : ''
+  const by = deadline ? ` by ${day(deadline)}` : ''
   return build(
     `Chuckfest ${year}: ${c.ask}`,
     [`It's time to ${c.ask}${by}. It takes about a minute.`],
@@ -53,11 +69,12 @@ export function pollInvite(kind: PollKind, year: number, deadline: string | null
 
 export function pollNudge(kind: PollKind, year: number, deadline: string, url: string): Message {
   const c = POLL_COPY[kind]
+  const by = day(deadline)
   return build(
-    `Reminder: ${c.ask} by ${deadline}`,
-    [`We're still missing your answer for Chuckfest ${year}. Please ${c.ask} by ${deadline}.`],
+    `Reminder: ${c.ask} by ${by}`,
+    [`We're still missing your answer for Chuckfest ${year}. Please ${c.ask} by ${by}.`],
     { label: c.cta, url },
-    `reminder to ${c.ask} by ${deadline}.`,
+    `reminder to ${c.ask} by ${by}.`,
   )
 }
 

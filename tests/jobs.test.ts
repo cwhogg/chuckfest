@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const sent: { channel: string; to: string; kind: string; dedupeKey: string }[] = []
+const sent: { channel: string; to: string; kind: string; dedupeKey: string; subject?: string; text?: string; html?: string }[] = []
 vi.mock('@/server/notify', () => ({
   sendEmail: vi.fn(async (m) => {
-    sent.push({ channel: 'email', to: m.to, kind: m.kind, dedupeKey: m.dedupeKey })
+    sent.push({ channel: 'email', to: m.to, kind: m.kind, dedupeKey: m.dedupeKey, subject: m.subject, text: m.text, html: m.html })
     return { status: 'sent' }
   }),
   sendSms: vi.fn(async (m) => {
@@ -14,7 +14,8 @@ vi.mock('@/server/notify', () => ({
 
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
-import { runScheduledJobs } from '@/server/jobs'
+import { runScheduledJobs, sendPollInvites } from '@/server/jobs'
+import { pollInvite, pollNudge } from '@/emails/messages'
 import { addAttempt, syncPermitWindows, getPermitPlan } from '@/server/permits'
 import { chooseSite, createTrip, generateDateOptions, getDatePoll, lockDates, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
 
@@ -67,5 +68,35 @@ describe('poll nudges', () => {
 
     await runScheduledJobs(new Date('2027-03-07T17:05:00Z')) // 09:05 PST on Mar 7
     expect(sent.map((s) => s.to).sort()).toEqual(['a@x.com', 'late@x.com', 'partial@x.com'])
+  })
+})
+
+describe('the date invitation', () => {
+  it('asks only people who still owe an answer to update their status, and opens the landing page signed in', async () => {
+    const admin = await seedMember(db, { role: 'admin', email: 'a@x.com' })
+    const done = await seedMember(db, { email: 'done@x.com' })
+    await seedMember(db, { email: 'new@x.com' })
+    const trip = await createTrip(admin.id, 2027)
+    await setStage(admin.id, trip.id, 'dates')
+    await updateTripSettings(admin.id, trip.id, { datePollDeadline: '2026-12-31' })
+    await generateDateOptions(admin.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
+    for (const option of (await getDatePoll(trip.id, done.id)).options) await setDateResponse(done.id, option.id, 'yes')
+
+    expect(await sendPollInvites('dates', { onlyMissing: true })).toMatchObject({ people: 2, reached: 2 })
+    expect(sent.map((s) => s.to).sort()).toEqual(['a@x.com', 'new@x.com'])
+    const mail = sent.find((s) => s.to === 'new@x.com')!
+    expect(mail.subject).toBe('Chuckfest 2027: Update your status!')
+    expect(mail.text).toContain("It's time to pick a date for Chuckfest 2027. If you think you might be able to go, please mark your availability! It takes about 30 seconds.")
+    expect(mail.text).toContain('Update Status: ')
+    expect(mail.html).toContain('>Update Status</a>')
+    // The button is a sign-in link that lands on the landing page, not straight on the poll.
+    const link = new URL(mail.text!.split('Update Status: ')[1])
+    expect(link.pathname).toBe('/api/auth/email-link')
+    expect(link.searchParams.get('next')).toBe('/hello')
+  })
+
+  it('leaves the site and attendance invitations as they were, with a readable deadline', () => {
+    expect(pollInvite('sites', 2027, '2027-01-31', 'https://x/y').text).toBe("It's time to vote on where we go by Sun Jan 31. It takes about a minute.\n\nVote on sites: https://x/y")
+    expect(pollNudge('dates', 2027, '2026-12-31', 'https://x/y').subject).toBe('Reminder: mark which summer dates work for you by Thu Dec 31')
   })
 })
