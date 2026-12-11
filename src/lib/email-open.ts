@@ -8,6 +8,14 @@
  * images for every email whether or not it is ever read. A recorded open is a good hint, not proof.
  */
 
+/**
+ * An image loaded this soon after sending was fetched by the mail service as the email arrived
+ * (Apple Mail's privacy protection and some scanners do this), not by a person reading it.
+ */
+export const ON_ARRIVAL_SECONDS = 90
+
+export const loadedOnArrival = (secondsAfterSend: unknown) => typeof secondsAfterSend === 'number' && secondsAfterSend < ON_ARRIVAL_SECONDS
+
 export const openPixelPath = (notificationId: string) => `/api/email-open/${notificationId}`
 
 /** Add the open-tracking image to an email's HTML, just before the end of its body. */

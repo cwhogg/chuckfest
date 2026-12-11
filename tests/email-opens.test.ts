@@ -32,13 +32,14 @@ describe('knowing an email was opened', () => {
 
   it('records the open once, under the member the email went to, and shows it in Activity', async () => {
     const ann = await seedMember(db, { name: 'Ann' })
-    const mail = await sendLogRow(ann.id)
+    // Sent ten minutes ago, so this is a person opening it and not the mail service on arrival.
+    const mail = await sendLogRow(ann.id, { createdAt: new Date(Date.now() - 10 * 60_000) })
     expect(await recordEmailOpen(mail.id, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toBe(true)
     // Mail apps fetch the image again each time the message is shown.
     expect(await recordEmailOpen(mail.id, 'Mozilla/5.0 (iPhone)')).toBe(false)
     const rows = await db.select().from(auditLog).where(eq(auditLog.action, 'email.open'))
     expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ memberId: ann.id, details: { notificationId: mail.id, subject: 'Chuckfest 2027: Update your status!', kind: 'invite_dates' } })
+    expect(rows[0]).toMatchObject({ memberId: ann.id, details: { notificationId: mail.id, subject: 'Chuckfest 2027: Update your status!', kind: 'invite_dates', secondsAfterSend: 600 } })
     expect(describeAction('email.open', rows[0].details)).toBe('Opened the email "Chuckfest 2027: Update your status!"')
 
     const feed = await getActivity(null)
@@ -63,5 +64,23 @@ describe('knowing an email was opened', () => {
     await recordEmailOpen(mail.id, 'Mozilla/5.0 HeadlessChrome/131.0')
     expect((await getActivity(null)).entries).toHaveLength(0)
     expect((await getActivity(null, { includeChecks: true })).entries).toHaveLength(1)
+  })
+})
+
+describe('an email whose images were loaded the moment it arrived', () => {
+  it('is shown as the mail service loading it, and does not count as the person being active', async () => {
+    const ann = await seedMember(db, { name: 'Ann' })
+    const bob = await seedMember(db, { name: 'Bob' })
+    const justSent = await sendLogRow(ann.id)
+    const sentEarlier = await sendLogRow(bob.id, { createdAt: new Date(Date.now() - 20 * 60_000) })
+    await recordEmailOpen(justSent.id, 'Mozilla/5.0')
+    await recordEmailOpen(sentEarlier.id, 'Mozilla/5.0')
+    const feed = await getActivity(null)
+    expect(feed.entries.map((e) => `${e.who}: ${e.what}`).sort()).toEqual([
+      'Ann: Their mail service loaded the email "Chuckfest 2027: Update your status!" as it arrived (not a sign it was read)',
+      'Bob: Opened the email "Chuckfest 2027: Update your status!"',
+    ])
+    expect(feed.people.find((p) => p.id === ann.id)?.lastActive).toBeNull()
+    expect(feed.people.find((p) => p.id === bob.id)?.lastActive?.what).toBe('Opened the email "Chuckfest 2027: Update your status!"')
   })
 })
