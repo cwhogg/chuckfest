@@ -32,6 +32,17 @@ export function trustedOrigins() {
 }
 
 /**
+ * Where a link in an email lands. Someone who has never signed in and is headed for the date
+ * poll sees the landing page first (/hello, already signed in), so nobody's first sight of
+ * Chuckfest is a form. This also covers invitations sent before /hello existed, whose links
+ * point straight at /dates. Everyone else goes where the link says.
+ */
+export function emailLanding(next: string | null | undefined, hasSignedInBefore: boolean): string {
+  const path = safeNextPath(next)
+  return !hasSignedInBefore && path === '/dates' ? '/hello' : path
+}
+
+/**
  * A path on this site to send someone to after sign-in. Anything that could leave the
  * site ("//other.example", "/\\other.example", a full URL) becomes "/".
  */
