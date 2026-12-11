@@ -10,25 +10,26 @@ type Prompt = NonNullable<Awaited<ReturnType<typeof getDatePrompt>>>
  * The date poll, front and center on Home. Shown only while this member still has dates
  * to pick: it is the one thing we want from them, so they can answer right here.
  */
-export function DatePrompt({ prompt, year }: { prompt: Prompt; year: number }) {
+export function DatePrompt({ prompt }: { prompt: Prompt }) {
   const left = prompt.total - prompt.answered
   return (
-    <section aria-labelledby="date-prompt-heading" className="rounded-2xl border-2 border-gold bg-gold-soft/60 p-4 sm:p-6">
+    <section aria-labelledby="date-prompt-heading" className="rounded-2xl border-2 border-gold bg-gold-soft/60 px-4 py-3.5 sm:p-6">
       <p className="text-sm font-semibold text-bark">{prompt.answered === 0 ? 'First thing to do' : 'Almost there'}</p>
-      <h2 id="date-prompt-heading" className="mt-0.5 font-display text-3xl font-bold leading-tight text-bark sm:text-4xl">
+      <h2 id="date-prompt-heading" className="mt-0.5 font-display text-2xl font-bold leading-tight text-bark sm:text-4xl">
         Which dates work for you?
       </h2>
-      <p className="mt-2 max-w-prose text-[17px] text-ink">
-        Tap Yes, Maybe or No for each of the {prompt.total} options for Chuckfest {year}
+      <p className="mt-1.5 max-w-prose text-base text-ink sm:mt-2 sm:text-[17px]">
+        Tap Yes, Maybe or No for each of the {prompt.total} options
         {prompt.deadline ? (
           <>
-            , by <strong>{shortDate(prompt.deadline)}</strong>
+            {' '}
+            by <strong>{shortDate(prompt.deadline)}</strong>
           </>
         ) : null}
         . Each answer saves as you tap it.
       </p>
 
-      <div className="mt-4" aria-live="polite">
+      <div className="mt-3 sm:mt-4" aria-live="polite">
         <div className="flex items-baseline justify-between text-sm font-semibold text-bark">
           <span>
             {prompt.answered} of {prompt.total} answered

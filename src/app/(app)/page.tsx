@@ -6,6 +6,7 @@ import { getSite } from '@/server/sites'
 import { getPermitPlan } from '@/server/permits'
 import { getDatePrompt, getTodos } from '@/server/dashboard'
 import { DatePrompt } from './date-prompt'
+import { AttendancePicker } from './trip/attendance-picker'
 import { AttendanceBoard } from '@/components/attendance-board'
 import { StageTracker } from '@/components/stage-tracker'
 import { ButtonLink, Card, Empty } from '@/components/ui'
@@ -51,12 +52,17 @@ export default async function HomePage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-sm font-semibold uppercase tracking-[0.12em] text-muted">Chuckfest {trip.year}</p>
-        <h1 className="mt-1 text-3xl font-semibold">Hi, {member.name.split(' ')[0]}</h1>
+      {/* The greeting and "Are you going?" share a line on a wide screen and stack tightly on a phone,
+          so the date question below still starts on the first screen. */}
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[0.12em] text-muted">Chuckfest {trip.year}</p>
+          <h1 className="mt-0.5 text-2xl font-semibold sm:mt-1 sm:text-3xl">Hi, {member.name.split(' ')[0]}</h1>
+        </div>
+        <AttendancePicker current={myAnswer} compact />
       </div>
 
-      {pickingDates && <DatePrompt prompt={prompt} year={trip.year} />}
+      {pickingDates && <DatePrompt prompt={prompt} />}
 
       {prompt?.done && (
         <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-xl bg-pine-soft px-4 py-3 text-sm text-pine">
@@ -105,9 +111,13 @@ export default async function HomePage() {
           <h2 id="going-heading" className="flex items-center gap-2 text-lg font-semibold">
             <Users size={18} /> Who&apos;s going
           </h2>
-          <Link href="/trip#going" className="text-sm font-semibold text-lake">
-            {myAnswer ? `You said ${ANSWERS[myAnswer]}. Change it` : "Say whether you're going"}
-          </Link>
+          {myAnswer ? (
+            <p className="text-sm text-muted">You said {ANSWERS[myAnswer]}.</p>
+          ) : (
+            <a href="#going-question" className="text-sm font-semibold text-lake">
+              Say whether you&apos;re going
+            </a>
+          )}
         </div>
         <AttendanceBoard people={people} />
       </section>
