@@ -7,14 +7,15 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
  */
 const EMAIL_LINK_DAYS = 7
 
-function secret() {
+/** The secret every link, key and code is signed with. */
+export function linkSecret() {
   const value = process.env.BETTER_AUTH_SECRET
   if (!value && process.env.NODE_ENV === 'production') throw new Error('BETTER_AUTH_SECRET is not set')
   return value ?? 'development-only-secret'
 }
 
 function sign(memberId: string, expires: number) {
-  return createHmac('sha256', secret()).update(`${memberId}.${expires}`).digest('base64url')
+  return createHmac('sha256', linkSecret()).update(`${memberId}.${expires}`).digest('base64url')
 }
 
 /** Path of a link that signs `memberId` in and lands on `next`, valid for a week. */
@@ -38,7 +39,7 @@ export function verifyEmailLink(memberId: string, expires: number, signature: st
  * every old icon off. It does not expire: a phone taken into the mountains must still open.
  */
 export function launchKey(memberId: string, personalToken: string) {
-  return `${memberId}.${createHmac('sha256', secret()).update(`launch.${memberId}.${personalToken}`).digest('base64url')}`
+  return `${memberId}.${createHmac('sha256', linkSecret()).update(`launch.${memberId}.${personalToken}`).digest('base64url')}`
 }
 
 /** The member a launch key claims to be for (not yet checked). */

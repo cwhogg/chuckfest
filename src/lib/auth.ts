@@ -11,6 +11,7 @@ import { db } from '@/db'
 import { auditLog, members, sessions, accounts, verifications, notifications } from '@/db/schema'
 import { sendEmail } from '@/server/notify'
 import { launchKeyMember, verifyEmailLink, verifyLaunchKey } from '@/server/links'
+import { issueSignInCode, redeemSignInCode } from '@/server/sign-in-code'
 import { magicLinkEmail } from '@/emails/magic-link'
 import { emailLanding, safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
 import { deviceLabel } from '@/lib/device'
@@ -63,18 +64,39 @@ const personalLink = () => ({
         return signInAndRedirect(ctx, user.id, ctx.query.next)
       },
     ),
+    // The code from a sign-in email, typed into the sign-in page (see src/server/sign-in-code.ts).
+    // Every failure gets the same answer, so it says nothing about who is on the roster.
+    codeSignIn: createAuthEndpoint(
+      '/sign-in-code',
+      { method: 'POST', body: z.object({ email: z.string().max(320), code: z.string().max(40) }) },
+      async (ctx) => {
+        const [user] = await db.select({ id: members.id, isActive: members.isActive }).from(members).where(eq(members.email, ctx.body.email.trim().toLowerCase()))
+        if (!user?.isActive || !(await redeemSignInCode(user.id, ctx.body.code))) throw new APIError('BAD_REQUEST', { message: 'That code is not right, or it has expired.' })
+        if (!(await signIn(ctx, user.id))) throw new APIError('INTERNAL_SERVER_ERROR')
+        return ctx.json({ ok: true })
+      },
+    ),
   },
-  rateLimit: [{ pathMatcher: (p: string) => p.startsWith('/personal-link') || p.startsWith('/email-link') || p.startsWith('/app-launch'), window: 60, max: 20 }],
+  rateLimit: [
+    { pathMatcher: (p: string) => p.startsWith('/personal-link') || p.startsWith('/email-link') || p.startsWith('/app-launch'), window: 60, max: 20 },
+    { pathMatcher: (p: string) => p.startsWith('/sign-in-code'), window: 60, max: 10 },
+  ],
 })
 
 type LinkContext = Parameters<typeof setSessionCookie>[0]
 
-async function signInAndRedirect(ctx: LinkContext, userId: string, next: string | undefined): Promise<never> {
+/** Start a session for this member and set its cookie. False when the member cannot be found. */
+async function signIn(ctx: LinkContext, userId: string): Promise<boolean> {
   const session = await ctx.context.internalAdapter.createSession(userId)
   if (!session) throw new APIError('INTERNAL_SERVER_ERROR')
   const fullUser = await ctx.context.internalAdapter.findUserById(userId)
-  if (!fullUser) throw ctx.redirect('/login?error=link')
+  if (!fullUser) return false
   await setSessionCookie(ctx, { session, user: fullUser })
+  return true
+}
+
+async function signInAndRedirect(ctx: LinkContext, userId: string, next: string | undefined): Promise<never> {
+  if (!(await signIn(ctx, userId))) throw ctx.redirect('/login?error=link')
   throw ctx.redirect(safeNextPath(next))
 }
 
@@ -98,7 +120,7 @@ export const auth = betterAuth({
         after: async (session, context) => {
           try {
             const path = (context as { path?: string } | null)?.path ?? ''
-            const method = path.includes('app-launch') ? 'the Home Screen app' : path.includes('personal-link') ? 'a personal link' : path.includes('email-link') ? 'a link in an email' : path.includes('magic-link') ? 'a sign-in email' : ''
+            const method = path.includes('app-launch') ? 'the Home Screen app' : path.includes('sign-in-code') ? 'the code from a sign-in email' : path.includes('personal-link') ? 'a personal link' : path.includes('email-link') ? 'a link in an email' : path.includes('magic-link') ? 'a sign-in email' : ''
             await db.insert(auditLog).values({ memberId: session.userId, action: 'auth.sign_in', details: { method, device: deviceLabel(session.userAgent) } })
           } catch {
             // Never let logging stop someone signing in.
@@ -131,7 +153,7 @@ export const auth = betterAuth({
           .from(notifications)
           .where(and(eq(notifications.kind, 'magic_link'), eq(notifications.memberId, member.id), gt(notifications.createdAt, new Date(Date.now() - 15 * 60_000))))
         if (n >= MAGIC_LINKS_PER_WINDOW) return
-        const message = magicLinkEmail(url)
+        const message = magicLinkEmail(url, await issueSignInCode(member.id))
         await sendEmail({ kind: 'magic_link', dedupeKey: `magic_link:${email}:${url}`, memberId: member.id, to: email, ...message })
       },
     }),
