@@ -262,7 +262,7 @@ export default async function AdminTripPage() {
                 size="sm"
                 variant="secondary"
                 disabled={!undecided.length}
-                confirm={`Email ${undecided.length} ${undecided.length === 1 ? 'person' : 'people'} "Nice dates. Are you actually coming?"?`}
+                confirm={`Email ${undecided.length} ${undecided.length === 1 ? 'person' : 'people'} "You picked dates, but are you coming?"?`}
               >
                 Chase them
               </ActionButton>
