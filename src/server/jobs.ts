@@ -7,6 +7,7 @@ import {
   adminCopy,
   emergencyTripPlan,
   goingAsk,
+  goingChase,
   lotteryReminder,
   permitAlarm,
   pollInvite,
@@ -162,34 +163,56 @@ async function sendCopies(targets: Member[], kind: string, key: string, stamp: s
   return copies
 }
 
+/** Who has answered at least one date, and who has answered "Are you going?", for a trip. */
+async function heardFrom(tripId: string) {
+  const opts = await db.select({ id: dateOptions.id }).from(dateOptions).where(eq(dateOptions.tripYearId, tripId))
+  const dated = opts.length
+    ? await db.selectDistinct({ m: dateResponses.memberId }).from(dateResponses).where(inArray(dateResponses.dateOptionId, opts.map((o) => o.id)))
+    : []
+  const going = await db.select({ m: attendance.memberId }).from(attendance).where(eq(attendance.tripYearId, tripId))
+  return { dated: new Set(dated.map((r) => r.m)), going: new Set(going.map((r) => r.m)) }
+}
+
+const byName = (a: Member, b: Member) => a.name.localeCompare(b.name)
+
 /**
  * Active members who have entered nothing for this trip: no answer on any date and no answer
  * to "Are you going?". Worked out when called, so someone who answers a minute before the
  * email goes out is left alone.
  */
 export async function silentMembers(tripId: string): Promise<Member[]> {
-  const everyone = await activeMembers()
-  const opts = await db.select({ id: dateOptions.id }).from(dateOptions).where(eq(dateOptions.tripYearId, tripId))
-  const dated = opts.length
-    ? await db.selectDistinct({ m: dateResponses.memberId }).from(dateResponses).where(inArray(dateResponses.dateOptionId, opts.map((o) => o.id)))
-    : []
-  const going = await db.select({ m: attendance.memberId }).from(attendance).where(eq(attendance.tripYearId, tripId))
-  const heardFrom = new Set([...dated, ...going].map((r) => r.m))
-  return everyone.filter((m) => !heardFrom.has(m.id)).sort((a, b) => a.name.localeCompare(b.name))
+  const [everyone, heard] = [await activeMembers(), await heardFrom(tripId)]
+  return everyone.filter((m) => !heard.dated.has(m.id) && !heard.going.has(m.id)).sort(byName)
+}
+
+/** Active members who answered at least one date but have not answered "Are you going?". */
+export async function datedButUndecided(tripId: string): Promise<Member[]> {
+  const [everyone, heard] = [await activeMembers(), await heardFrom(tripId)]
+  return everyone.filter((m) => heard.dated.has(m.id) && !heard.going.has(m.id)).sort(byName)
+}
+
+/** Send one email to each of a group, each with their own sign-in link to Home, plus copies for admins who asked. */
+async function sendToGroup(tripId: string, targets: Member[], kind: string, messageFor: (link: string) => Message): Promise<DeliverySummary> {
+  const stamp = new Date().toISOString().slice(0, 16) // allow a re-send later, block double clicks
+  const key = `${kind}:${tripId}`
+  const results: SendResult[][] = []
+  for (const m of targets) results.push(await deliver(m, messageFor(linkFor(m, '/')), kind, `${key}:${m.id}:${stamp}`))
+  const copies = await sendCopies(targets, kind, key, stamp, (admin) => messageFor(linkFor(admin, '/')))
+  return { ...summarize(results), copies }
 }
 
 /** Admin action: ask everyone who has entered nothing to say whether they're going. */
 export async function sendGoingAsk(): Promise<DeliverySummary> {
   const trip = await getActiveTrip()
   if (!trip) throw new Error('No active trip')
-  const targets = await silentMembers(trip.id)
-  const stamp = new Date().toISOString().slice(0, 16) // allow a re-send later, block double clicks
-  const results: SendResult[][] = []
-  for (const m of targets) {
-    results.push(await deliver(m, goingAsk(trip.year, trip.datePollDeadline, linkFor(m, '/')), 'ask_going', `ask:going:${trip.id}:${m.id}:${stamp}`))
-  }
-  const copies = await sendCopies(targets, 'ask_going', `ask:going:${trip.id}`, stamp, (admin) => goingAsk(trip.year, trip.datePollDeadline, linkFor(admin, '/')))
-  return { ...summarize(results), copies }
+  return sendToGroup(trip.id, await silentMembers(trip.id), 'ask_going', (link) => goingAsk(trip.year, trip.datePollDeadline, link))
+}
+
+/** Admin action: chase everyone who answered dates but never said whether they're going. */
+export async function sendGoingChase(): Promise<DeliverySummary> {
+  const trip = await getActiveTrip()
+  if (!trip) throw new Error('No active trip')
+  return sendToGroup(trip.id, await datedButUndecided(trip.id), 'chase_going', (link) => goingChase(trip.year, link))
 }
 
 const HOUR = 3_600_000

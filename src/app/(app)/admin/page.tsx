@@ -6,8 +6,8 @@ import { Button, Card, Field, inputClass, cn } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { sendingProblems } from '@/server/health'
-import { silentMembers, wantsEmailCopies } from '@/server/jobs'
-import { announce, askIfGoing, changeStage, changeStageFromForm, copyMeOnEmails, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
+import { datedButUndecided, silentMembers, wantsEmailCopies } from '@/server/jobs'
+import { announce, askIfGoing, changeStage, chaseIfGoing, changeStageFromForm, copyMeOnEmails, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
 
 export const metadata = { title: 'Admin' }
 
@@ -63,6 +63,8 @@ export default async function AdminTripPage() {
   const current = TRIP_STAGES.indexOf(trip.stage)
   // While dates are being picked: who has entered nothing at all, and so would get the "are you going?" email.
   const silent = trip.stage === 'dates' ? await silentMembers(trip.id) : null
+  // And who picked dates but never answered "Are you going?": they get the cheekier one.
+  const undecided = trip.stage === 'dates' ? await datedButUndecided(trip.id) : null
   const guide = STAGE_GUIDE[trip.stage]
   const nextStage = TRIP_STAGES[current + 1] as (typeof TRIP_STAGES)[number] | undefined
   return (
@@ -241,6 +243,28 @@ export default async function AdminTripPage() {
                 confirm={`Email ${silent.length} ${silent.length === 1 ? 'person' : 'people'} "Please tell us if you are going!"?`}
               >
                 Ask if they&apos;re going
+              </ActionButton>
+            </div>
+          )}
+          {undecided && (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0 max-w-xl">
+                <p className="font-semibold">Picked dates, but are they going?</p>
+                <p className="text-sm text-muted">
+                  {undecided.length
+                    ? `A cheekier email for the ${undecided.length} who answered the date poll but ${undecided.length === 1 ? 'has' : 'have'} not said Yes, Maybe or No: ${undecided.map((m) => m.name).join(', ')}.`
+                    : 'A cheekier email for people who answered the date poll but have not said Yes, Maybe or No. Right now that is nobody.'}
+                </p>
+              </div>
+              <ActionButton
+                action={chaseIfGoing}
+                requireCurrent
+                size="sm"
+                variant="secondary"
+                disabled={!undecided.length}
+                confirm={`Email ${undecided.length} ${undecided.length === 1 ? 'person' : 'people'} "Nice dates. Are you actually coming?"?`}
+              >
+                Chase them
               </ActionButton>
             </div>
           )}
