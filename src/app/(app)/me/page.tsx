@@ -4,6 +4,8 @@ import { Button, Card, Field, PageHeader, inputClass } from '@/components/ui'
 import { ActionForm } from '@/components/action-form'
 import { changeEmail, saveProfile } from './actions'
 import { SignOutButton } from './sign-out'
+import { PushCard } from '@/components/push/push-card'
+import { pushKeys } from '@/server/push'
 
 export const metadata = { title: 'Your profile' }
 
@@ -43,6 +45,8 @@ export default async function MePage({ searchParams }: PageProps<'/me'>) {
         </ActionForm>
       </Card>
 
+      <PushCard publicKey={pushKeys().publicKey} />
+
       <ActionForm action={saveProfile} className="space-y-5">
         <Card className="space-y-3">
           <Field label="Name">
@@ -75,7 +79,7 @@ export default async function MePage({ searchParams }: PageProps<'/me'>) {
         </Card>
 
         <Card className="space-y-2">
-          <h2 className="text-base font-semibold">Notifications</h2>
+          <h2 className="text-base font-semibold">Reminders by email</h2>
           <label className="flex items-center gap-3">
             <input type="checkbox" name="notifyEmail" defaultChecked={me.notifyEmail} className="h-5 w-5 accent-pine" />
             <span>Email</span>

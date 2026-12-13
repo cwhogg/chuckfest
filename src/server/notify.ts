@@ -7,7 +7,7 @@ import { openPixelPath, withOpenPixel } from '@/lib/email-open'
 import { siteOrigin } from '@/lib/site-url'
 
 /**
- * The one place messages leave the app. Every send is logged in `notifications`,
+ * Where emails and texts leave the app (notifications to phones: see push.ts). Every send is logged in `notifications`,
  * and a (dedupeKey, channel) pair is delivered at most once, so a repeated job never
  * double-sends. A send that failed is tried again by the next run, up to MAX_ATTEMPTS.
  *
@@ -22,7 +22,7 @@ import { siteOrigin } from '@/lib/site-url'
 export const MAX_ATTEMPTS = 3
 export const TEST_SENDER = 'Chuckfest <onboarding@resend.dev>'
 
-type Base = {
+export type Base = {
   kind: string
   dedupeKey: string
   memberId?: string | null
@@ -53,7 +53,7 @@ function resendClient() {
  * Claim the (dedupeKey, channel) slot. Returns the log row's id, or undefined when the
  * message was already delivered, is being sent, or has used up its attempts.
  */
-async function claim(msg: Base, channel: 'email' | 'sms', recipient: string, subject?: string) {
+export async function claim(msg: Base, channel: 'email' | 'sms' | 'push', recipient: string, subject?: string) {
   const [fresh] = await db
     .insert(notifications)
     .values({
@@ -83,7 +83,7 @@ async function claim(msg: Base, channel: 'email' | 'sms', recipient: string, sub
   return retry?.id
 }
 
-async function finish(id: string, status: 'sent' | 'skipped' | 'failed', error?: string) {
+export async function finish(id: string, status: 'sent' | 'skipped' | 'failed', error?: string) {
   await db
     .update(notifications)
     .set({ status, error: error ?? null })

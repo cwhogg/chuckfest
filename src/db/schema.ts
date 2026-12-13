@@ -633,7 +633,7 @@ export const notifications = pgTable(
     dedupeKey: text('dedupe_key').notNull(),
     memberId: text('member_id').references(() => members.id, { onDelete: 'set null' }),
     recipient: text('recipient').notNull(),
-    channel: text('channel', { enum: ['email', 'sms'] }).notNull(),
+    channel: text('channel', { enum: ['email', 'sms', 'push'] }).notNull(),
     subject: text('subject'),
     status: text('status', { enum: ['sending', 'sent', 'skipped', 'failed'] }).notNull(),
     error: text('error'),
@@ -642,6 +642,27 @@ export const notifications = pgTable(
   },
   (t) => [uniqueIndex('notifications_dedupe_idx').on(t.dedupeKey, t.channel)],
 )
+
+/**
+ * A phone or browser a member has turned notifications on for. Reminders are sent to each of
+ * a member's devices as well as by email. `endpoint` is the address the device's maker gave it;
+ * the two keys encrypt a message so that only that device can read it.
+ */
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: id(),
+  memberId: text('member_id')
+    .notNull()
+    .references(() => members.id, { onDelete: 'cascade' }),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  /** "iPhone", "Android phone", "Mac": what kind of device, for the member's and the admins' lists. */
+  device: text('device'),
+  /** Turned on inside the Home Screen app rather than a browser tab. */
+  installed: boolean('installed').notNull().default(false),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+  createdAt: createdAt(),
+})
 
 export const settings = pgTable('settings', {
   key: text('key').primaryKey(),

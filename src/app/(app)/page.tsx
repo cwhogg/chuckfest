@@ -6,6 +6,8 @@ import { getSite } from '@/server/sites'
 import { getPermitPlan } from '@/server/permits'
 import { getDatePrompt, getTodos } from '@/server/dashboard'
 import { DatePrompt } from './date-prompt'
+import { PushPrompt } from '@/components/push/push-prompt'
+import { pushKeys } from '@/server/push'
 import { AttendancePicker } from './trip/attendance-picker'
 import { AttendanceBoard } from '@/components/attendance-board'
 import { StageTracker } from '@/components/stage-tracker'
@@ -61,6 +63,8 @@ export default async function HomePage() {
         </div>
         <AttendancePicker current={myAnswer} compact />
       </div>
+
+      <PushPrompt publicKey={pushKeys().publicKey} />
 
       {pickingDates && <DatePrompt prompt={prompt} />}
 

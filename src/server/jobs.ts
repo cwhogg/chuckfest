@@ -19,6 +19,7 @@ import {
 } from '@/emails/messages'
 import { MAX_ATTEMPTS, sendEmail, sendSms, type SendResult } from './notify'
 import { emailLinkPath } from './links'
+import { sendPush } from './push'
 import { alarmRecipients, upcomingWindows } from './permits'
 import { getActiveTrip } from './trips'
 import { siteOrigin } from '@/lib/site-url'
@@ -34,7 +35,7 @@ export function linkFor(member: Pick<Member, 'id'>, next: string) {
   return appUrl(emailLinkPath(member.id, next))
 }
 
-/** Deliver a message to a member on every channel they've opted into. */
+/** Deliver a message to a member on every channel they've opted into: email, text, and notifications on their devices. */
 export async function deliver(member: Member, msg: Message, kind: string, dedupeKey: string): Promise<SendResult[]> {
   const results: SendResult[] = []
   if (member.notifyEmail) {
@@ -43,6 +44,9 @@ export async function deliver(member: Member, msg: Message, kind: string, dedupe
   if (member.notifySms && member.phone) {
     results.push(await sendSms({ kind, dedupeKey, memberId: member.id, to: member.phone, body: msg.sms }))
   }
+  // Notifications go to every device the member has turned them on for, whatever their email setting.
+  const pushed = msg.push ? await sendPush({ kind, dedupeKey, memberId: member.id, ...msg.push }) : null
+  if (pushed) results.push(pushed)
   return results
 }
 

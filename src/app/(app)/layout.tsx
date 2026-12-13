@@ -5,6 +5,8 @@ import { getMember, requireMember } from '@/server/session'
 import { launchKeyFor } from '@/server/trip-map'
 import { BottomNav, TopNav } from '@/components/nav'
 import { ServiceWorker } from '@/components/service-worker'
+import { PushKeeper } from '@/components/push/push-keeper'
+import { pushKeys } from '@/server/push'
 import { Tracker } from '@/components/tracker'
 import { UpdateNotice } from '@/components/update-notice'
 
@@ -55,6 +57,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
       <main className="mx-auto max-w-5xl px-4 py-5 sm:py-8">{children}</main>
       <BottomNav />
       <ServiceWorker />
+      <PushKeeper publicKey={pushKeys().publicKey} />
       <Tracker />
     </div>
   )

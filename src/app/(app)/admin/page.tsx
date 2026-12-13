@@ -7,6 +7,7 @@ import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { sendingProblems } from '@/server/health'
 import { datedButUndecided, datedMembers, silentMembers, wantsEmailCopies } from '@/server/jobs'
+import { pushRoster } from '@/server/push'
 import { announce, askAboutSites, askIfGoing, changeStage, chaseIfGoing, changeStageFromForm, copyMeOnEmails, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
 
 export const metadata = { title: 'Admin' }
@@ -67,6 +68,8 @@ export default async function AdminTripPage() {
   const undecided = trip.stage === 'dates' ? await datedButUndecided(trip.id) : null
   // Until a site is chosen: who has picked dates, and so is ready to look at where to go.
   const dated = !trip.siteId && (trip.stage === 'dates' || trip.stage === 'site') ? await datedMembers(trip.id) : null
+  // Who also gets each message as a notification on their phone.
+  const withPush = await pushRoster()
   const guide = STAGE_GUIDE[trip.stage]
   const nextStage = TRIP_STAGES[current + 1] as (typeof TRIP_STAGES)[number] | undefined
   return (
@@ -191,7 +194,12 @@ export default async function AdminTripPage() {
 
       <Card>
         <h2 className="text-lg font-semibold">Invite and remind</h2>
-        <p className="text-sm text-muted">Each message includes the member&apos;s one-tap sign-in link.</p>
+        <p className="text-sm text-muted">
+          Each message goes by email with the member&apos;s one-tap sign-in link, and as a notification to anyone who has turned those on.{' '}
+          {withPush.length
+            ? `Notifications are on for ${withPush.length}: ${withPush.map((m) => m.name.split(' ')[0]).join(', ')}.`
+            : 'Nobody has turned notifications on yet; they can from Home or their profile.'}
+        </p>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-paper px-3 py-2 text-sm">
           <p>
             {getsCopies ? (
