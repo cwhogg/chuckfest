@@ -59,6 +59,52 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
         ))}
       </section>
 
+      {(a.troubles.length > 0 || a.stalled.length > 0) && !who && (
+        <section aria-labelledby="look-heading">
+          <h2 id="look-heading" className="mb-2 text-lg font-semibold">
+            Worth a look
+          </h2>
+          <div className="grid gap-3 lg:grid-cols-2">
+            {a.troubles.length > 0 && (
+              <Card className="border-ember/40">
+                <h3 className="text-base font-semibold text-ember">Something went wrong for someone</h3>
+                <p className="text-sm text-muted">Errors, and messages saying an action did not work, in the last two weeks.</p>
+                <ul className="mt-2 space-y-1.5 text-sm">
+                  {a.troubles.map((e) => (
+                    <li key={e.id}>
+                      <Link href={link({ who: e.memberId ?? undefined })} className="font-semibold text-ink hover:underline">
+                        {e.who}
+                      </Link>{' '}
+                      <span className="text-muted">{when(e.at)}:</span> {e.what}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+            {a.stalled.length > 0 && (
+              <Card className="border-gold">
+                <h3 className="text-base font-semibold">Signed in, but has not answered</h3>
+                <p className="text-sm text-muted">They got in during the date poll and left without answering a date or saying if they&apos;re going.</p>
+                <ul className="mt-2 space-y-1.5 text-sm">
+                  {a.stalled.map((p) => (
+                    <li key={p.id}>
+                      <Link href={link({ who: p.id })} className="font-semibold text-ink hover:underline">
+                        {p.name}
+                      </Link>
+                      :{' '}
+                      {p.lastPage
+                        ? `last on ${p.lastPage.page}, ${when(p.lastPage.at)}`
+                        : `signed in ${p.lastSignIn ? when(p.lastSignIn) : ''}${p.lastDevice ? ` on ${/^[aeiou]/i.test(p.lastDevice) ? 'an' : 'a'} ${p.lastDevice}` : ''}; pages were not being recorded yet`}
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            )}
+          </div>
+          <p className="mt-2 text-xs text-muted">Select a name to see every page they looked at and everything they pressed.</p>
+        </section>
+      )}
+
       <section id="log" className="scroll-mt-4">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <h2 className="text-lg font-semibold">{filtered ? `Activity for ${filtered.name}` : 'Latest activity'}</h2>
@@ -97,10 +143,10 @@ export default async function AdminActivityPage({ searchParams }: PageProps<'/ad
                   </th>
                 </tr>
                 {d.entries.map((e) => (
-                  <tr key={e.id} className={cn(e.automated && 'text-muted')}>
+                  <tr key={e.id} className={cn(e.automated && 'text-muted', e.trouble && 'bg-ember-soft/50')}>
                     <td className="w-px whitespace-nowrap px-3 py-1.5 tabular-nums text-muted">{time(e.at)}</td>
                     <td className="w-px whitespace-nowrap px-3 py-1.5 font-semibold">{e.who}</td>
-                    <td className="px-3 py-1.5">{e.what}</td>
+                    <td className={cn('px-3 py-1.5', e.trouble && 'font-semibold text-ember')}>{e.what}</td>
                   </tr>
                 ))}
               </tbody>

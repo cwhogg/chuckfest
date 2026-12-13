@@ -2,6 +2,7 @@
 
 import { useState, useTransition, type FormEvent, type ReactNode } from 'react'
 import type { ActionResult } from '@/server/result'
+import { reportProblem } from '@/lib/track'
 
 /**
  * A form bound to a server action that returns an ActionResult; shows errors and a saved note.
@@ -34,10 +35,12 @@ export function ActionForm({
       try {
         const result = await action(data)
         setState(result)
+        if (!result.ok) reportProblem(result.error)
         if (result.ok && resetOnSuccess) form.reset()
       } catch {
         // The request never reached the site: the connection dropped or the page is out of date.
         setState({ ok: false, error: 'Not saved. Reload the page and try again. What you typed is still here.' })
+        reportProblem('Form not saved: the request did not reach the site')
       }
     })
   }

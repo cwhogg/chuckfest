@@ -631,6 +631,32 @@ export const media = pgTable('media', {
   updatedAt: updatedAt(),
 })
 
+/**
+ * What a signed-in member looked at and pressed, and anything that went wrong for them, so an
+ * admin can see where someone got to and whether something blocked them. Separate from the audit
+ * log, which records changes: there is one row here for every page view and click.
+ */
+export const EVENT_KINDS = ['view', 'click', 'problem', 'error'] as const
+export type EventKind = (typeof EVENT_KINDS)[number]
+
+export const events = pgTable(
+  'events',
+  {
+    id: id(),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => members.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: EVENT_KINDS }).notNull(),
+    /** The page it happened on, without the query string. */
+    path: text('path').notNull(),
+    /** For a click, the words on the button or link; for a problem or error, the message shown or thrown. */
+    label: text('label'),
+    device: text('device'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('events_member_time_idx').on(t.memberId, t.createdAt), index('events_time_idx').on(t.createdAt)],
+)
+
 export const auditLog = pgTable('audit_log', {
   id: id(),
   memberId: text('member_id').references(() => members.id, { onDelete: 'set null' }),
