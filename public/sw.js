@@ -1,8 +1,9 @@
-// Chuckfest service worker. Its one job is the map with no signal (the Map tab, and the admins' map):
+// Chuckfest service worker. It does two things. It shows notifications (at the end of this file),
+// and it makes the map work with no signal (the Map tab, and the admins' map):
 //  - map tiles, elevation tiles and lettering come from the areas saved on this phone
 //  - the map page itself, and the code it runs on, are kept once an area has been saved
 //  - with no signal, the Home Screen icon opens straight onto the saved map
-// Everything else goes to the network exactly as it would without this file.
+// Every other request goes to the network exactly as it would without this file.
 
 const SHELL = 'cf-shell'
 const DEM_HOST = 'elevation-tiles-prod.s3.amazonaws.com'
@@ -128,6 +129,49 @@ self.addEventListener('message', (event) => {
         }),
       )
       if (event.ports[0]) event.ports[0].postMessage({ ok })
+    })(),
+  )
+})
+
+// Notifications (see src/server/push.ts). A message arrives as { title, body, url, tag }. Something
+// is always shown: a phone stops delivering to an app that receives a message and shows nothing.
+self.addEventListener('push', (event) => {
+  let data = {}
+  try {
+    data = event.data ? event.data.json() : {}
+  } catch {
+    data = { body: event.data ? event.data.text() : '' }
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'Chuckfest', {
+      body: data.body || '',
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: data.tag || undefined,
+      data: { url: data.url || '/' },
+    }),
+  )
+})
+
+// Tapping a notification opens Chuckfest on the page it is about, in the window that is already
+// open if there is one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const target = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin)
+  const url = target.origin === self.location.origin ? target.href : self.location.origin + '/'
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const open of windows) {
+        try {
+          await open.focus()
+          await open.navigate(url)
+          return
+        } catch {
+          // That window could not be used; try the next, or open a new one.
+        }
+      }
+      await self.clients.openWindow(url)
     })(),
   )
 })

@@ -1,7 +1,18 @@
 import { emailLayout, escapeHtml } from './layout'
 import { rangeLabel, shortDate } from '@/lib/dates'
 
-export type Message = { subject: string; html: string; text: string; sms: string }
+/** `push` is the same message as a notification on a phone: its title, one line, and the page a tap opens. */
+export type Message = { subject: string; html: string; text: string; sms: string; push?: { title: string; body: string; path: string } }
+
+/** The page a button's link lands on. Links in emails sign the member in first and carry the page as `next`. */
+function landingPath(url: string): string {
+  try {
+    const next = new URL(url).searchParams.get('next')
+    return next && next.startsWith('/') && !next.startsWith('//') ? next : '/'
+  } catch {
+    return '/'
+  }
+}
 
 const pacific = (d: Date) =>
   d.toLocaleString('en-US', {
@@ -19,6 +30,7 @@ function build(heading: string, paragraphs: string[], cta: { label: string; url:
     html: emailLayout({ heading, body: paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join(''), cta }),
     text: `${paragraphs.join('\n\n')}\n\n${cta.label}: ${cta.url}`,
     sms: `Chuckfest: ${sms} ${cta.url}`,
+    push: { title: heading, body: paragraphs[0] ?? '', path: landingPath(cta.url) },
   }
 }
 

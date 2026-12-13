@@ -55,6 +55,10 @@ export function describeAction(action: string, details: Details, names: { member
       return details.voted === false ? `Took back their vote for ${site ?? 'a site'}` : `Voted for ${site ?? 'a site'}`
     case 'sites.downvote':
       return details.removed ? `Took back their vote against ${site ?? 'a site'}` : `Voted against ${site ?? 'a site'}: "${str(details.note)}"`
+    case 'push.on':
+      return `Turned on notifications on ${aDevice(details)}${details.installed ? ', in the Home Screen app' : ', in the browser'}`
+    case 'push.off':
+      return `Turned off notifications on ${aDevice(details)}`
     case 'map.saved':
       return `Saved the trip map on ${aDevice(details)}${details.installed ? ', in the Home Screen app' : ', in the browser'}`
     case 'map.offline_ok':
@@ -175,4 +179,4 @@ export function describeAction(action: string, details: Details, names: { member
 }
 
 /** Activity that is a member using the app, as opposed to an admin changing the setup. */
-export const MEMBER_ACTIONS = ['auth.sign_in', 'email.open', 'dates.answer', 'sites.vote', 'sites.downvote', 'trip.attendance', 'map.saved', 'map.offline_ok', 'map.missing', 'map.removed']
+export const MEMBER_ACTIONS = ['auth.sign_in', 'email.open', 'dates.answer', 'sites.vote', 'sites.downvote', 'trip.attendance', 'map.saved', 'map.offline_ok', 'map.missing', 'map.removed', 'push.on', 'push.off']
