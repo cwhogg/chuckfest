@@ -3,6 +3,9 @@ import Link from 'next/link'
 import { ExternalLink } from 'lucide-react'
 import { requireMember } from '@/server/session'
 import { listPastTrips, memberStats } from '@/server/history'
+import { listTracks } from '@/server/tracks'
+import { previewsByYear } from '@/lib/track-preview'
+import { TripTrackMap } from '@/components/trail-map/trip-track-map'
 import { Card, Empty, PageHeader } from '@/components/ui'
 import { rangeLabel } from '@/lib/dates'
 import { TIERS, difficulty } from '@/lib/shenandoah'
@@ -12,7 +15,9 @@ export const metadata = { title: 'History' }
 
 export default async function HistoryPage() {
   await requireMember()
-  const trips = await listPastTrips()
+  const [trips, files] = await Promise.all([listPastTrips(), listTracks()])
+  // Each trip's map shows the track files labelled with its year (Admin, Map).
+  const maps = previewsByYear(files)
   const stats = memberStats(trips)
   const totalMiles = trips.reduce((n, t) => n + (t.trip.hikeMiles ?? 0) * 2, 0)
   const first = trips.at(-1)?.trip.year
@@ -28,6 +33,7 @@ export default async function HistoryPage() {
       <ol className="relative space-y-4 border-l-2 border-line pl-5 sm:ml-2">
         {trips.map(({ trip, siteName, attendees, dayHikes }) => {
           const hikeIn = difficulty(trip.hikeMiles, trip.elevationGainFt, trip.campElevationFt)
+          const tracks = maps.get(trip.year)
           return (
           <li key={trip.id} className="relative">
             <span className="absolute -left-[27px] top-5 h-3 w-3 rounded-full border-2 border-paper bg-bark" aria-hidden />
@@ -108,6 +114,7 @@ export default async function HistoryPage() {
                   )}
                 </div>
               </div>
+              {tracks && <TripTrackMap year={trip.year} place={trip.locationName ?? siteName} preview={tracks} />}
             </Card>
           </li>
           )

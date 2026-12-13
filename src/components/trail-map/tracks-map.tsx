@@ -60,9 +60,15 @@ export function TracksMap({
     [files],
   )
   const allBox = useMemo(() => unionBbox(files.map((f) => gpxBbox(f.data))), [files])
-  // With a trip map set, the page opens on the trip; otherwise on every track there is.
+  // Arriving from a past trip's small map (/map#year-2025), the page opens on that year's tracks.
+  const [focusYear] = useState(() => {
+    const asked = typeof window === 'undefined' ? null : /^#year-(\d{4})$/.exec(window.location.hash)
+    return asked ? Number(asked[1]) : null
+  })
+  const focusBox = useMemo(() => (focusYear == null ? null : unionBbox(files.filter((f) => f.year === focusYear).map((f) => gpxBbox(f.data)))), [files, focusYear])
+  // Otherwise, with a trip map set, it opens on the trip; failing that, on every track there is.
   const tripBox = field?.tripMap?.bbox
-  const box = tripBox ?? allBox
+  const box = focusBox ?? tripBox ?? allBox
   // Tracks listed under the Chuckfest they are from, newest first (the order they arrive in).
   const groups = useMemo(() => files.map((file) => ({ id: file.id, label: trackLabel(file) ?? file.name, tracks: tracks.filter((t) => t.fileId === file.id) })).filter((g) => g.tracks.length), [files, tracks])
 
