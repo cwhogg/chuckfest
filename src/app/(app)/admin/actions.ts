@@ -29,7 +29,7 @@ import {
   updateTripSettings,
 } from '@/server/trips'
 import { checkBlackout, daysInRange, parseBlackouts } from '@/lib/blackouts'
-import { sendGoingAsk, sendPollInvites, deliver, describeDelivery, linkFor, setEmailCopies, summarize } from '@/server/jobs'
+import { sendGoingAsk, sendGoingChase, sendPollInvites, deliver, describeDelivery, linkFor, setEmailCopies, summarize } from '@/server/jobs'
 import { decisionLocked, type PollKind } from '@/emails/messages'
 import { listMembers } from '@/server/members'
 import { refreshPermitWindows } from '@/server/permits'
@@ -301,6 +301,17 @@ export async function askIfGoing() {
     const summary = await sendGoingAsk()
     all()
     if (!summary.people) return 'Nobody to send to: everyone has entered something.'
+    return describeDelivery(summary)
+  })
+}
+
+/** Chase everyone who answered the date poll but never said whether they're going. */
+export async function chaseIfGoing() {
+  return attempt(async () => {
+    await adminOrThrow()
+    const summary = await sendGoingChase()
+    all()
+    if (!summary.people) return 'Nobody to send to: everyone who picked dates has said if they are going.'
     return describeDelivery(summary)
   })
 }

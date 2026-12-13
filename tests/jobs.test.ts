@@ -15,8 +15,8 @@ vi.mock('@/server/notify', () => ({
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { notifications } from '@/db/schema'
-import { describeDelivery, runScheduledJobs, sendGoingAsk, sendPollInvites, setEmailCopies, silentMembers, wantsEmailCopies } from '@/server/jobs'
-import { goingAsk, pollInvite, pollNudge } from '@/emails/messages'
+import { describeDelivery, runScheduledJobs, datedButUndecided, sendGoingAsk, sendGoingChase, sendPollInvites, setEmailCopies, silentMembers, wantsEmailCopies } from '@/server/jobs'
+import { goingAsk, goingChase, pollInvite, pollNudge } from '@/emails/messages'
 import { addAttempt, syncPermitWindows, getPermitPlan } from '@/server/permits'
 import { setAttendance, chooseSite, createTrip, generateDateOptions, getActiveTrip, getDatePoll, lockDates, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
 
@@ -192,7 +192,7 @@ describe('the "are you going?" email', () => {
     for (const option of options) await setDateResponse(chris.id, option.id, 'yes')
     await setDateResponse(dated.id, options[0].id, 'maybe') // one date is enough to count as heard from
     await setAttendance(going.id, trip.id, 'maybe') // so is an answer to "are you going?"
-    return { chris, trip, amy, zed }
+    return { chris, trip, amy, zed, dated, going }
   }
 
   it('goes only to active members who have entered nothing, with the agreed wording and a link to Home', async () => {
@@ -248,5 +248,60 @@ describe('the "are you going?" email', () => {
 
   it('drops the closing line when the date poll has no deadline', () => {
     expect(goingAsk(2027, null, 'https://x/y').text).toContain('mark a date that works or does not work for you too.\n\nTell us')
+  })
+})
+
+describe('the chase for people who picked dates but never said if they are going', () => {
+  it('goes only to them, with a link to Home and a copy for an admin who asked', async () => {
+    const chris = await seedMember(db, { name: 'Chris', role: 'admin', email: 'chris@x.com' })
+    const dee = await seedMember(db, { name: 'Dee', email: 'dee@x.com' })
+    const both = await seedMember(db, { name: 'Bo', email: 'both@x.com' })
+    const onlyGoing = await seedMember(db, { name: 'Gus', email: 'gus@x.com' })
+    await seedMember(db, { name: 'Quiet', email: 'quiet@x.com' })
+    const trip = await createTrip(chris.id, 2027)
+    await setStage(chris.id, trip.id, 'dates')
+    await generateDateOptions(chris.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
+    const options = (await getDatePoll(trip.id, chris.id)).options
+    for (const who of [chris, both]) {
+      await setDateResponse(who.id, options[0].id, 'yes')
+      await setAttendance(who.id, trip.id, 'in')
+    }
+    await setDateResponse(dee.id, options[0].id, 'no') // any date answer counts, even a no
+    await setAttendance(onlyGoing.id, trip.id, 'maybe')
+    await setEmailCopies(chris.id, true)
+
+    expect((await datedButUndecided(trip.id)).map((m) => m.name)).toEqual(['Dee'])
+    // The two groups never overlap: the quiet one gets the plain ask, not this.
+    expect((await silentMembers(trip.id)).map((m) => m.name)).toEqual(['Quiet'])
+
+    const summary = await sendGoingChase()
+    expect(describeDelivery(summary)).toBe('Sent to 1 of 1 member. A copy went to 1 admin.')
+    expect(sent.map((s) => [s.to, s.kind])).toEqual([
+      ['dee@x.com', 'chase_going'],
+      ['chris@x.com', 'copy_chase_going'],
+    ])
+    const mail = sent[0]
+    expect(mail.subject).toBe('Chuckfest 2027: Nice dates. Are you actually coming?')
+    expect(mail.html).toContain(">Fine, I&#39;ll answer</a>")
+    const link = new URL(mail.text!.split("Fine, I'll answer: ")[1])
+    expect(link.searchParams.get('next')).toBe('/')
+    expect(link.searchParams.get('m')).toBe(dee.id)
+
+    // Once Dee answers, there is nobody left to chase.
+    sent.length = 0
+    await setAttendance(dee.id, trip.id, 'out')
+    expect(await sendGoingChase()).toMatchObject({ people: 0, copies: 0 })
+    expect(sent).toEqual([])
+  })
+
+  it('reads as written', () => {
+    expect(goingChase(2027, 'https://x/y').text).toBe(
+      [
+        'You told us which dates work for you. Thank you. Then you left without answering the bigger question: are you going?',
+        "It's three buttons: Yes, Maybe or No. You already did the hard part, so skipping the easy part is a bold choice.",
+        "We'd assume nobody rates dates for a trip they plan to miss, but we've met you. One tap and we'll stop asking.",
+        "Fine, I'll answer: https://x/y",
+      ].join('\n\n'),
+    )
   })
 })

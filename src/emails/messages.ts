@@ -96,6 +96,23 @@ export function goingAsk(year: number, datePollDeadline: string | null, url: str
   )
 }
 
+/**
+ * For members who answered the date poll but never said whether they're going. Deliberately
+ * cheeky: these are friends who did the long part and skipped the one-tap part.
+ */
+export function goingChase(year: number, url: string): Message {
+  return build(
+    `Chuckfest ${year}: Nice dates. Are you actually coming?`,
+    [
+      "You told us which dates work for you. Thank you. Then you left without answering the bigger question: are you going?",
+      "It's three buttons: Yes, Maybe or No. You already did the hard part, so skipping the easy part is a bold choice.",
+      "We'd assume nobody rates dates for a trip they plan to miss, but we've met you. One tap and we'll stop asking.",
+    ],
+    { label: "Fine, I'll answer", url },
+    `you picked dates for ${year} but never said if you're going. Yes, Maybe or No. One tap:`,
+  )
+}
+
 export function pollNudge(kind: PollKind, year: number, deadline: string, url: string): Message {
   const c = POLL_COPY[kind]
   const by = day(deadline)
