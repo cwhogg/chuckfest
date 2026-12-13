@@ -15,10 +15,10 @@ vi.mock('@/server/notify', () => ({
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { notifications } from '@/db/schema'
-import { describeDelivery, runScheduledJobs, sendPollInvites, setEmailCopies, wantsEmailCopies } from '@/server/jobs'
-import { pollInvite, pollNudge } from '@/emails/messages'
+import { describeDelivery, runScheduledJobs, sendGoingAsk, sendPollInvites, setEmailCopies, silentMembers, wantsEmailCopies } from '@/server/jobs'
+import { goingAsk, pollInvite, pollNudge } from '@/emails/messages'
 import { addAttempt, syncPermitWindows, getPermitPlan } from '@/server/permits'
-import { chooseSite, createTrip, generateDateOptions, getActiveTrip, getDatePoll, lockDates, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
+import { setAttendance, chooseSite, createTrip, generateDateOptions, getActiveTrip, getDatePoll, lockDates, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
 
 let db: Db
 beforeEach(async () => {
@@ -173,5 +173,80 @@ describe('copies for an admin', () => {
     for (const option of (await getDatePoll((await getActiveTrip())!.id, ann.id)).options) await setDateResponse(ann.id, option.id, 'no')
     expect(await sendPollInvites('dates', { onlyMissing: true })).toMatchObject({ people: 0, copies: 0 })
     expect(sent).toEqual([])
+  })
+})
+
+describe('the "are you going?" email', () => {
+  const setUp = async () => {
+    const chris = await seedMember(db, { name: 'Chris', role: 'admin', email: 'chris@x.com' })
+    const dated = await seedMember(db, { name: 'Dee', email: 'dated@x.com' })
+    const going = await seedMember(db, { name: 'Gus', email: 'going@x.com' })
+    const zed = await seedMember(db, { name: 'Zed', email: 'zed@x.com' })
+    const amy = await seedMember(db, { name: 'Amy', email: 'amy@x.com' })
+    await seedMember(db, { name: 'Gone', email: 'gone@x.com', isActive: false })
+    const trip = await createTrip(chris.id, 2027)
+    await setStage(chris.id, trip.id, 'dates')
+    await updateTripSettings(chris.id, trip.id, { datePollDeadline: '2026-12-31' })
+    await generateDateOptions(chris.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
+    const options = (await getDatePoll(trip.id, chris.id)).options
+    for (const option of options) await setDateResponse(chris.id, option.id, 'yes')
+    await setDateResponse(dated.id, options[0].id, 'maybe') // one date is enough to count as heard from
+    await setAttendance(going.id, trip.id, 'maybe') // so is an answer to "are you going?"
+    return { chris, trip, amy, zed }
+  }
+
+  it('goes only to active members who have entered nothing, with the agreed wording and a link to Home', async () => {
+    const { trip, amy } = await setUp()
+    expect((await silentMembers(trip.id)).map((m) => m.name)).toEqual(['Amy', 'Zed'])
+
+    const summary = await sendGoingAsk()
+    expect(summary).toMatchObject({ people: 2, reached: 2, copies: 0 })
+    expect(sent.map((s) => [s.to, s.kind])).toEqual([
+      ['amy@x.com', 'ask_going'],
+      ['zed@x.com', 'ask_going'],
+    ])
+    const mail = sent[0]
+    expect(mail.subject).toBe('Chuckfest 2027: Please tell us if you are going!')
+    expect(mail.html).toContain('>Chuckfest 2027: Please tell us if you are going!</h1>')
+    expect(mail.text).toBe(
+      [
+        "We're picking dates for Chuckfest 2027 and we haven't heard from you yet.",
+        'One tap is all we need to start: Yes, Maybe or No. "Maybe" is a perfectly good answer!',
+        'If you have 30 more seconds, mark a date that works or does not work for you too. The date poll closes Thu Dec 31.',
+        `Tell us if you're going: ${mail.text!.split("Tell us if you're going: ")[1]}`,
+      ].join('\n\n'),
+    )
+    // The button signs in the person it was sent to and opens Home, where "Are you going?" is first.
+    const link = new URL(mail.text!.split("Tell us if you're going: ")[1])
+    expect(link.pathname).toBe('/api/auth/email-link')
+    expect(link.searchParams.get('next')).toBe('/')
+    expect(link.searchParams.get('m')).toBe(amy.id)
+  })
+
+  it('copies an admin who asked, and leaves out anyone who has answered since', async () => {
+    const { chris, trip, zed } = await setUp()
+    await setEmailCopies(chris.id, true)
+    await setAttendance(zed.id, trip.id, 'out')
+
+    const summary = await sendGoingAsk()
+    expect(describeDelivery(summary)).toBe('Sent to 1 of 1 member. A copy went to 1 admin.')
+    expect(sent.map((s) => [s.to, s.kind])).toEqual([
+      ['amy@x.com', 'ask_going'],
+      ['chris@x.com', 'copy_ask_going'],
+    ])
+    expect(sent[1].text).toContain('Admin copy. This email was just sent to 1 member: Amy. The button in this copy is your own sign-in link.')
+    expect(new URL(sent[1].text!.split("Tell us if you're going: ")[1].split('\n')[0]).searchParams.get('m')).toBe(chris.id)
+  })
+
+  it('sends nothing, and no copy, when everyone has entered something', async () => {
+    const { chris, trip, amy, zed } = await setUp()
+    await setEmailCopies(chris.id, true)
+    for (const who of [amy, zed]) await setAttendance(who.id, trip.id, 'in')
+    expect(await sendGoingAsk()).toMatchObject({ people: 0, copies: 0 })
+    expect(sent).toEqual([])
+  })
+
+  it('drops the closing line when the date poll has no deadline', () => {
+    expect(goingAsk(2027, null, 'https://x/y').text).toContain('mark a date that works or does not work for you too.\n\nTell us')
   })
 })
