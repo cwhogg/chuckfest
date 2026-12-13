@@ -309,6 +309,7 @@ export function TripMapSaver({
                 </li>
                 <li>Open Chuckfest from the new icon. It signs you in by itself. Go to Map and press Download.</li>
               </ol>
+              <p className="mt-3 text-sm text-muted">Already have a Chuckfest icon? Open that. If it asks you to sign in, type the code from the sign-in email there: the button in the email opens Safari, not the app.</p>
               <button type="button" onClick={() => setInBrowserAnyway(true)} className="mt-3 text-sm font-semibold text-muted underline">
                 Save it in this browser anyway
               </button>

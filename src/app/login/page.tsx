@@ -29,7 +29,7 @@ export default async function LoginPage({ searchParams }: PageProps<'/login'>) {
                 'Sign in to Chuckfest'
               )}
             </h1>
-            <p className="mt-5 max-w-md text-lg leading-relaxed text-card/75">Enter your email and we&apos;ll send you a link. No password to remember, and you stay signed in on this device.</p>
+            <p className="mt-5 max-w-md text-lg leading-relaxed text-card/75">Enter your email and we&apos;ll send you a link and a code. No password to remember, and you stay signed in on this device.</p>
             {error && (
               <p className="mt-5 max-w-md rounded-lg bg-ember-soft px-4 py-3 text-[15px] font-medium text-ember">
                 {error === 'link'
