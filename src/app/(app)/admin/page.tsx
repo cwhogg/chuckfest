@@ -207,15 +207,18 @@ export default async function AdminTripPage() {
         <div className="mt-3 divide-y divide-line">
           {(
             [
-              ['dates', 'Date poll'],
-              ['sites', 'Site vote'],
-              ['attendance', 'Attendance'],
+              ['dates', 'Date poll', null, 'Invite everyone to the date poll?'],
+              ['sites', 'Site vote', null, 'Invite everyone to the site vote?'],
+              ['attendance', 'Final headcount', 'For later, once the dates and site are set: asks people to confirm whether they are in. Opens the Trip page.', 'Email everyone asking for the final headcount?'],
             ] as const
-          ).map(([kind, label]) => (
+          ).map(([kind, label, note, confirm]) => (
             <div key={kind} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <p className="font-semibold">{label}</p>
+              <div className="min-w-0 max-w-xl">
+                <p className="font-semibold">{label}</p>
+                {note && <p className="text-sm text-muted">{note}</p>}
+              </div>
               <div className="flex flex-wrap gap-2">
-                <ActionButton action={invite.bind(null, kind, false)} requireCurrent size="sm" confirm={`Invite everyone to the ${label.toLowerCase()}?`}>
+                <ActionButton action={invite.bind(null, kind, false)} requireCurrent size="sm" confirm={confirm}>
                   Invite everyone
                 </ActionButton>
                 <ActionButton action={invite.bind(null, kind, true)} requireCurrent size="sm" variant="secondary">
