@@ -3,25 +3,51 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import { Crosshair, LocateFixed } from 'lucide-react'
+import { cn } from '@/components/ui'
 import { unionBbox } from '@/lib/geo'
+import { ForegroundGps, type GpsState } from '@/lib/gps'
+import type { TripMap, TripMapReport } from '@/lib/trip-map'
 import { gpxBbox, type GpxData } from '@/lib/gpx'
 import { addMapIcons } from './icons'
 import { MAP_ATTRIBUTION, setUpMapLoading } from './protocol'
 import { TRACKS_BELOW, TRACK_COLORS, trailMapStyle } from './style'
+import { TripMapSaver } from './trip-map-saver'
 import { FILL_CLASSES, useFillBelow } from './use-fill'
 
 const SIERRA: [number, number] = [-119.2, 37.7]
+const GPS_NOTE_KEY = 'cf-gps-note-seen'
+
+/** A circle of `meters` around a point, for the ring that shows how sure the phone is of where it is. */
+function ring(lon: number, lat: number, meters: number): [number, number][] {
+  const dLat = meters / 111_320
+  const dLon = dLat / Math.max(0.2, Math.cos((lat * Math.PI) / 180))
+  return Array.from({ length: 49 }, (_, i) => [lon + dLon * Math.cos((i / 48) * 2 * Math.PI), lat + dLat * Math.sin((i / 48) * 2 * Math.PI)])
+}
 
 /**
- * The map every member sees: the hiking base map with the tracks the admins have shared,
- * and nothing to operate beyond moving and zooming. The planning tools (layers, GPX files,
- * location, saving for offline) are on the admins' map.
+ * The map every member sees: the hiking base map with the tracks the admins have shared.
+ * With `field` set it is also the map for the trail: one button saves the trip area to the
+ * phone, and another shows where you are. The planning tools (layers, GPX files, drawing an
+ * area to save) stay on the admins' map.
  */
-export function TracksMap({ files }: { files: { id: string; name: string; data: GpxData }[] }) {
+export function TracksMap({
+  files,
+  field,
+}: {
+  files: { id: string; name: string; data: GpxData }[]
+  /** The trail tools, for the people they are switched on for. */
+  field?: { tripMap: TripMap | null; isAdmin: boolean; report: (r: TripMapReport) => Promise<unknown> }
+}) {
   const anchor = useRef<HTMLDivElement>(null)
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const gps = useRef<ForegroundGps | null>(null)
+  const follow = useRef(false)
+  const [gpsState, setGpsState] = useState<GpsState>({ status: 'off', fix: null, message: null })
+  const [gpsNote, setGpsNote] = useState(false)
+  const [shownOffline, setShownOffline] = useState(false)
   useFillBelow(anchor)
 
   const tracks = useMemo(
@@ -52,6 +78,9 @@ export function TracksMap({ files }: { files: { id: string; name: string; data: 
       m.addSource('waypoints', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       m.addLayer({ id: 'track-casing', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 6.5, 'line-opacity': 0.9 } }, TRACKS_BELOW)
       m.addLayer({ id: 'track-line', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 3.5 } }, TRACKS_BELOW)
+      m.addSource('me', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      m.addLayer({ id: 'me-accuracy', type: 'fill', source: 'me', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.14 } })
+      m.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 7.5, 'circle-color': '#2563eb', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } })
       m.addLayer({ id: 'waypoint', type: 'circle', source: 'waypoints', paint: { 'circle-radius': 6, 'circle-color': '#f2b01e', 'circle-stroke-color': '#14231b', 'circle-stroke-width': 2 } })
       m.addLayer({
         id: 'waypoint-name',
@@ -64,6 +93,14 @@ export function TracksMap({ files }: { files: { id: string; name: string; data: 
       credits?.classList.remove('maplibregl-compact-show')
       credits?.removeAttribute('open')
       setLoaded(true)
+    })
+    // The map finishing its drawing with no connection is the proof that the saved copy works.
+    m.on('idle', () => {
+      if (!navigator.onLine) setShownOffline(true)
+    })
+    // Moving the map by hand stops it following you.
+    m.on('dragstart', () => {
+      follow.current = false
     })
     map.current = m
     const ro = new ResizeObserver(() => m.resize())
@@ -101,6 +138,57 @@ export function TracksMap({ files }: { files: { id: string; name: string; data: 
     }
   }, [loaded, tracks, files, box])
 
+  // Location: only while this page is on screen, and never sent anywhere (see src/lib/gps.ts).
+  useEffect(() => {
+    const g = new ForegroundGps('geolocation' in navigator ? navigator.geolocation : undefined, document, window, setGpsState)
+    gps.current = g
+    return () => g.destroy()
+  }, [])
+
+  useEffect(() => {
+    const m = map.current
+    if (!m || !loaded) return
+    const fix = gpsState.fix
+    ;(m.getSource('me') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: fix
+        ? [
+            { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring(fix.lon, fix.lat, Math.min(fix.accuracyM, 2000))] } },
+            { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [fix.lon, fix.lat] } },
+          ]
+        : [],
+    })
+    if (fix && follow.current) m.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(m.getZoom(), 14), duration: 600 })
+  }, [gpsState, loaded])
+
+  const locating = gpsState.status === 'on' || gpsState.status === 'waiting'
+  const centerOnMe = () => {
+    follow.current = true
+    if (!locating) {
+      // The first time on this phone, say what to expect before the dot appears.
+      let seen = true
+      try {
+        seen = localStorage.getItem(GPS_NOTE_KEY) === 'yes'
+      } catch {
+        // Private browsing: show the note.
+        seen = false
+      }
+      if (!seen) setGpsNote(true)
+      return gps.current?.start()
+    }
+    const fix = gpsState.fix
+    if (fix) map.current?.easeTo({ center: [fix.lon, fix.lat], zoom: Math.max(map.current.getZoom(), 14), duration: 600 })
+  }
+  const dismissGpsNote = () => {
+    setGpsNote(false)
+    try {
+      localStorage.setItem(GPS_NOTE_KEY, 'yes')
+    } catch {
+      // Not remembered; it will show once more next time.
+    }
+  }
+  const feet = gpsState.fix ? Math.round((gpsState.fix.accuracyM * 3.28084) / 10) * 10 : null
+
   return (
     <div ref={anchor}>
       <div className={FILL_CLASSES}>
@@ -115,6 +203,45 @@ export function TracksMap({ files }: { files: { id: string; name: string; data: 
               </li>
             ))}
           </ul>
+        )}
+        {field && (
+          <>
+            <TripMapSaver tripMap={field.tripMap} isAdmin={field.isAdmin} shownOffline={shownOffline} report={field.report} />
+            <div className="absolute bottom-10 right-3 z-10 flex flex-col items-end gap-2">
+              {gpsNote && (
+                <div role="status" className="max-w-[16rem] rounded-xl border border-line bg-card p-3 text-sm text-ink shadow-lg">
+                  <p>
+                    Your phone finds you by GPS, which works with no signal, though the first fix can take a minute or more, and it is worse under trees and in canyons.
+                  </p>
+                  <button type="button" onClick={dismissGpsNote} className="mt-2 h-9 rounded-lg bg-pine px-3 text-sm font-semibold text-card">
+                    Got it
+                  </button>
+                </div>
+              )}
+              {gpsState.message && <p className="max-w-[15rem] rounded-lg bg-card px-3 py-2 text-xs text-ink shadow">{gpsState.message}</p>}
+              {gpsState.status === 'on' && feet != null && !gpsNote && (
+                <p className="rounded-lg bg-card px-3 py-1.5 text-xs text-ink shadow">Accurate to about {feet < 30 ? 30 : feet.toLocaleString()} ft</p>
+              )}
+              {locating && (
+                <button type="button" onClick={() => gps.current?.stop()} className="inline-flex h-10 items-center rounded-lg border border-line bg-card px-3 text-xs font-semibold text-ink shadow-sm">
+                  Turn location off
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={centerOnMe}
+                aria-label={locating ? 'Center on my location' : 'Show where I am'}
+                aria-pressed={locating}
+                className={cn(
+                  'grid h-12 w-12 place-items-center rounded-full border shadow-md',
+                  gpsState.status === 'on' ? 'border-[#2563eb] bg-[#2563eb] text-white' : 'border-line bg-card text-ink',
+                  gpsState.status === 'waiting' && 'animate-pulse',
+                )}
+              >
+                {locating ? <LocateFixed size={22} aria-hidden /> : <Crosshair size={22} aria-hidden />}
+              </button>
+            </div>
+          </>
         )}
       </div>
     </div>

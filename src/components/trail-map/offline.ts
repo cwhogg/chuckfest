@@ -25,7 +25,14 @@ export type Progress = { done: number; total: number; bytes: number }
  * region, or throws: 'cancelled' when stopped, otherwise a message to show. A stopped or
  * failed download leaves nothing behind.
  */
-export async function downloadRegion(name: string, bbox: Bbox, plan: DownloadPlan, onProgress: (p: Progress) => void, signal: AbortSignal): Promise<SavedRegion> {
+export async function downloadRegion(
+  name: string,
+  bbox: Bbox,
+  plan: DownloadPlan,
+  onProgress: (p: Progress) => void,
+  signal: AbortSignal,
+  trip?: SavedRegion['trip'],
+): Promise<SavedRegion> {
   const id = crypto.randomUUID()
   const cacheName = regionCacheName(id)
   const cache = await caches.open(cacheName)
@@ -81,7 +88,7 @@ export async function downloadRegion(name: string, bbox: Bbox, plan: DownloadPla
     await caches.delete(cacheName)
     throw err
   }
-  const region: SavedRegion = { id, name: name.trim().slice(0, 60) || 'Saved area', bbox, bytes, files: total - failed, savedAt: new Date().toISOString() }
+  const region: SavedRegion = { id, name: name.trim().slice(0, 60) || 'Saved area', bbox, bytes, files: total - failed, savedAt: new Date().toISOString(), ...(trip ? { trip } : {}) }
   writeRegions([...listRegions(), region])
   // Ask the browser not to clear this site's storage when the phone runs low on space.
   navigator.storage?.persist?.().catch(() => {})
@@ -134,7 +141,41 @@ export async function shellSaved(): Promise<boolean> {
   return Boolean(await shell.match(location.pathname))
 }
 
-/** On sign-out: the saved page was made for the member who was signed in. Saved map areas are not personal and stay. */
+/**
+ * On sign-out. The Map tab's saved page and every saved map area stay: a map saved for the
+ * trail must still open, and it holds nothing but the map and the shared route. Only the
+ * admins' planning map, which is not for everyone, is removed.
+ */
 export async function forgetSavedPage() {
-  if (typeof caches !== 'undefined') await caches.delete(SHELL_CACHE)
+  if (typeof caches === 'undefined') return
+  const shell = await caches.open(SHELL_CACHE)
+  await shell.delete('/admin/map')
+}
+
+/**
+ * Is a saved area really still on this phone? Phones can clear a site's saved data, so this
+ * counts what is there instead of trusting the list. Resolves with how many pieces were found.
+ */
+export async function checkRegion(region: SavedRegion): Promise<{ ok: boolean; found: number }> {
+  if (typeof caches === 'undefined') return { ok: false, found: 0 }
+  const name = regionCacheName(region.id)
+  if (!(await caches.has(name))) return { ok: false, found: 0 }
+  const found = (await (await caches.open(name)).keys()).length
+  // A few pieces can be legitimately absent (see downloadRegion); most missing means it was cleared.
+  return { ok: found >= Math.floor(region.files * 0.97), found }
+}
+
+/** Forget an area whose pieces are gone, so the list on this phone tells the truth. */
+export async function dropRegion(id: string) {
+  await caches.delete(regionCacheName(id)).catch(() => {})
+  writeRegions(listRegions().filter((r) => r.id !== id))
+}
+
+/** Ask the phone to keep this site's saved data. Resolves true when it says it will. */
+export async function keepStorage(): Promise<boolean> {
+  try {
+    return (await navigator.storage?.persist?.()) ?? false
+  } catch {
+    return false
+  }
 }

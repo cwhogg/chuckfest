@@ -16,6 +16,7 @@ import { addMapIcons } from './icons'
 import { listLocalFiles, removeLocalFile, saveLocalFile, type LocalFile } from './local-tracks'
 import { Overlays } from './overlays'
 import { deleteRegion, downloadRegion, listRegions, offlineSupported, saveShell, shellSaved, type Progress } from './offline'
+import { TripAreaAdmin, type TripAreaTools } from './trip-area-admin'
 import { MAP_ATTRIBUTION, setUpMapLoading } from './protocol'
 import { TRACKS_BELOW, TRACK_COLORS, trailMapStyle } from './style'
 import { FILL_CLASSES, useFillBelow } from './use-fill'
@@ -73,6 +74,7 @@ export function TrailMap({
   tripLabel,
   share,
   unshare,
+  tripArea,
 }: {
   shared: SharedFile[]
   sites: SitePin[]
@@ -82,6 +84,8 @@ export function TrailMap({
   tripLabel: string
   share: (name: string, data: unknown) => Promise<ActionResult<unknown>>
   unshare: (id: string) => Promise<ActionResult<unknown>>
+  /** Setting the one area every member saves from the Map tab; absent when no trip is being planned. */
+  tripArea: TripAreaTools | null
 }) {
   const anchor = useRef<HTMLDivElement>(null)
   const el = useRef<HTMLDivElement>(null)
@@ -156,6 +160,9 @@ export function TrailMap({
       m.addSource('waypoints', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       m.addSource('me', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       m.addSource('sites', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      // The outline of the trip map: the area every member saves from the Map tab.
+      m.addSource('trip-area', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      m.addLayer({ id: 'trip-area', type: 'line', source: 'trip-area', paint: { 'line-color': '#14231b', 'line-width': 2, 'line-dasharray': [3, 2] } })
       m.addLayer({ id: 'track-casing', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 6.5, 'line-opacity': 0.9 } }, TRACKS_BELOW)
       m.addLayer({ id: 'track-line', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 3.5 } }, TRACKS_BELOW)
       m.addLayer({ id: 'waypoint', type: 'circle', source: 'waypoints', paint: { 'circle-radius': 6, 'circle-color': '#f2b01e', 'circle-stroke-color': '#14231b', 'circle-stroke-width': 2 } })
@@ -402,6 +409,16 @@ export function TrailMap({
     })
 
   const tripBox = useMemo(() => (allBbox ? padBbox(allBbox, BUFFER_MILES) : null), [allBbox])
+  const tripAreaBox = tripArea?.current?.bbox
+  useEffect(() => {
+    const m = map.current
+    if (!m || !loaded) return
+    const [w, s, e, n] = tripAreaBox ?? [0, 0, 0, 0]
+    ;(m.getSource('trip-area') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: tripAreaBox ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[w, s], [e, s], [e, n], [w, n], [w, s]] } }] : [],
+    })
+  }, [loaded, tripAreaBox])
 
   return (
     <div ref={anchor}>
@@ -571,7 +588,7 @@ export function TrailMap({
               )}
             </div>
           ) : (
-            <OfflinePanel tripBox={tripBox} tripLabel={tripLabel} viewBox={() => {
+            <OfflinePanel tripArea={tripArea} tripBox={tripBox} tripLabel={tripLabel} viewBox={() => {
               const b = map.current?.getBounds()
               return b ? ([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] as Bbox) : null
             }} onShow={fit} online={online} />
@@ -588,7 +605,21 @@ const PANEL_TITLES = { layers: 'Map layers', tracks: 'Tracks', offline: 'Offline
 const mapButton = 'inline-flex h-10 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-sm font-semibold text-ink shadow-sm'
 const buttonish = 'inline-flex h-10 cursor-pointer items-center rounded-lg border border-line bg-card px-3 text-sm font-semibold text-ink focus-within:outline focus-within:outline-2 focus-within:outline-lake'
 
-function OfflinePanel({ tripBox, tripLabel, viewBox, onShow, online }: { tripBox: Bbox | null; tripLabel: string; viewBox: () => Bbox | null; onShow: (box: Bbox) => void; online: boolean }) {
+function OfflinePanel({
+  tripArea,
+  tripBox,
+  tripLabel,
+  viewBox,
+  onShow,
+  online,
+}: {
+  tripArea: TripAreaTools | null
+  tripBox: Bbox | null
+  tripLabel: string
+  viewBox: () => Bbox | null
+  onShow: (box: Bbox) => void
+  online: boolean
+}) {
   const [regions, setRegions] = useState<SavedRegion[]>(listRegions)
   const [area, setArea] = useState<'trip' | 'view'>(tripBox ? 'trip' : 'view')
   const [name, setName] = useState('')
@@ -651,6 +682,7 @@ function OfflinePanel({ tripBox, tripLabel, viewBox, onShow, online }: { tripBox
 
   return (
     <div className="space-y-4">
+      {tripArea && <TripAreaAdmin tools={tripArea} tracksBox={tripBox} viewBox={viewBox} tripLabel={tripLabel} onShow={onShow} />}
       <p className="text-sm text-muted">Save a map area on this phone before you lose signal. The trip&apos;s tracks are saved with it, and your location works without signal. The fire, snow and boundary layers need a connection.</p>
 
       {regions.length > 0 && (

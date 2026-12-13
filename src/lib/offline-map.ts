@@ -67,7 +67,16 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / 1_000_000_000).toFixed(1)} GB`
 }
 
-export type SavedRegion = { id: string; name: string; bbox: Bbox; bytes: number; files: number; savedAt: string }
+export type SavedRegion = {
+  id: string
+  name: string
+  bbox: Bbox
+  bytes: number
+  files: number
+  savedAt: string
+  /** Set when this is the trip map the admins chose (rather than an area an admin drew by hand). */
+  trip?: { tripId: string; version: number }
+}
 
 export const REGION_CACHE_PREFIX = 'cf-map-'
 export const SHELL_CACHE = 'cf-shell'

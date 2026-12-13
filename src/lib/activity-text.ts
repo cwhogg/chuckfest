@@ -7,6 +7,12 @@ type Details = Record<string, unknown>
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const num = (v: unknown) => (typeof v === 'number' ? v : 0)
 const range = (d: Details) => (str(d.startDate) && str(d.endDate) ? rangeLabel({ startDate: str(d.startDate), endDate: str(d.endDate) }) : str(d.startDate))
+/** "an iPhone", "a Mac", or "their phone" when the device is not known. */
+const aDevice = (d: Details) => {
+  const device = str(d.device)
+  if (!device || device === 'Unknown device') return 'their phone'
+  return `${/^[aeiou]/i.test(device) ? 'an' : 'a'} ${device}`
+}
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /** ", for Alex Fisch" when an admin did something on a member's behalf. */
@@ -49,6 +55,18 @@ export function describeAction(action: string, details: Details, names: { member
       return details.voted === false ? `Took back their vote for ${site ?? 'a site'}` : `Voted for ${site ?? 'a site'}`
     case 'sites.downvote':
       return details.removed ? `Took back their vote against ${site ?? 'a site'}` : `Voted against ${site ?? 'a site'}: "${str(details.note)}"`
+    case 'map.saved':
+      return `Saved the trip map on ${aDevice(details)}${details.installed ? ', in the Home Screen app' : ', in the browser'}`
+    case 'map.offline_ok':
+      return `Opened the saved trip map with no signal on ${aDevice(details)}: it works`
+    case 'map.missing':
+      return `The saved trip map was gone from ${aDevice(details)} (the phone cleared it)`
+    case 'map.removed':
+      return `Removed the saved trip map from ${aDevice(details)}`
+    case 'map.trip_area':
+      return details.removed ? 'Removed the trip map area' : `Set the trip map area "${str(details.name)}" (version ${num(details.version) || 1})`
+    case 'map.audience':
+      return details.audience === 'everyone' ? 'Switched the trip map download on for every member' : 'Limited the trip map download to admins'
     case 'trip.attendance':
       return `Said ${GOING[str(details.status)] ?? str(details.status)}`
     case 'trip.stage':
@@ -151,4 +169,4 @@ export function describeAction(action: string, details: Details, names: { member
 }
 
 /** Activity that is a member using the app, as opposed to an admin changing the setup. */
-export const MEMBER_ACTIONS = ['auth.sign_in', 'email.open', 'dates.answer', 'sites.vote', 'sites.downvote', 'trip.attendance']
+export const MEMBER_ACTIONS = ['auth.sign_in', 'email.open', 'dates.answer', 'sites.vote', 'sites.downvote', 'trip.attendance', 'map.saved', 'map.offline_ok', 'map.missing', 'map.removed']
