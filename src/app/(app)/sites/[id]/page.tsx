@@ -5,10 +5,10 @@ import { Suspense } from 'react'
 import { notFound } from 'next/navigation'
 import { AlertTriangle, ExternalLink, Flame } from 'lucide-react'
 import { requireMember } from '@/server/session'
-import { getActiveTrip, getVotes } from '@/server/trips'
+import { getActiveTrip, getDownvotes, getVotes } from '@/server/trips'
 import { getSite, listComments, visitsToSite } from '@/server/sites'
 import { nearbyFireHazards } from '@/server/hazards'
-import { Badge, Card, PageHeader } from '@/components/ui'
+import { Badge, Card } from '@/components/ui'
 import { SiteMapLazy } from '@/components/site-map-lazy'
 import { ActionForm } from '@/components/action-form'
 import { ActionButton } from '@/components/action-button'
@@ -65,7 +65,13 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
   if (!site) notFound()
 
   const trip = await getActiveTrip()
-  const [votes, comments, visits] = await Promise.all([trip ? getVotes(trip.id) : [], listComments({ siteId: site.id }), visitsToSite(site.id)])
+  const [votes, downvotes, comments, visits] = await Promise.all([
+    trip ? getVotes(trip.id) : [],
+    trip ? getDownvotes(trip.id) : [],
+    listComments({ siteId: site.id }),
+    visitsToSite(site.id),
+  ])
+  const against = downvotes.filter((v) => v.siteId === site.id)
   const siteVotes = votes.filter((v) => v.siteId === site.id)
   const myVoteCount = votes.filter((v) => v.memberId === member.id).length
   const opens = trip?.startDate ? permitOpensAt(site, trip.startDate) : null
@@ -91,20 +97,23 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
       <Link href="/sites" className="mb-3 inline-block text-sm font-semibold text-lake">
         ← All sites
       </Link>
-      <PageHeader
-        title={site.name}
-        subtitle={[site.area, site.region].filter(Boolean).join(' · ')}
-        action={
-          <VoteButton
-            siteId={site.id}
-            voted={siteVotes.some((v) => v.memberId === member.id)}
-            count={siteVotes.length}
-            canVoteMore={myVoteCount < (trip?.maxSiteVotes ?? 5)}
-            locked={!trip || !!trip.siteId}
-            size="lg"
-          />
-        }
-      />
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
+          <h1 className="text-2xl font-semibold sm:text-3xl">{site.name}</h1>
+          <p className="mt-1 text-[15px] text-muted">{[site.area, site.region].filter(Boolean).join(' · ')}</p>
+        </div>
+        <VoteButton
+          siteId={site.id}
+          siteName={site.name}
+          against={against.find((v) => v.memberId === member.id)?.note ?? null}
+          againstCount={against.length}
+          voted={siteVotes.some((v) => v.memberId === member.id)}
+          count={siteVotes.length}
+          canVoteMore={myVoteCount < (trip?.maxSiteVotes ?? 5)}
+          locked={!trip || !!trip.siteId}
+          size="lg"
+        />
+      </div>
 
       {site.photos.length > 0 && (
         <div className="-mx-4 mb-5 flex snap-x gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
@@ -264,6 +273,18 @@ export default async function SitePage({ params }: PageProps<'/sites/[id]'>) {
           <Card>
             <h2 className="text-base font-semibold">Votes</h2>
             <p className="mt-1 text-sm text-muted">{siteVotes.length ? siteVotes.map((v) => v.name).join(', ') : 'No votes yet.'}</p>
+            {against.length > 0 && (
+              <div className="mt-3">
+                <h3 className="text-sm font-semibold text-ember">Against ({against.length})</h3>
+                <ul className="mt-1 space-y-1 text-sm">
+                  {against.map((v) => (
+                    <li key={v.memberId}>
+                      <span className="font-semibold">{v.name}:</span> {v.note}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {visits.length > 0 && <p className="mt-2 text-sm">Chuckfest went here in {visits.map((v) => v.year).join(', ')}.</p>}
           </Card>
           {site.sources.length > 0 && (

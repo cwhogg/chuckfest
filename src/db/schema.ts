@@ -266,6 +266,29 @@ export const siteVotes = pgTable(
   (t) => [primaryKey({ columns: [t.tripYearId, t.memberId, t.siteId] })],
 )
 
+/**
+ * A vote against a site, with the reason. Kept in its own table so that nothing counting
+ * votes for a site can pick these up by mistake. A member has a vote for a site or a vote
+ * against it, never both.
+ */
+export const siteDownvotes = pgTable(
+  'site_downvotes',
+  {
+    tripYearId: text('trip_year_id')
+      .notNull()
+      .references(() => tripYears.id, { onDelete: 'cascade' }),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => members.id, { onDelete: 'cascade' }),
+    siteId: text('site_id')
+      .notNull()
+      .references(() => sites.id, { onDelete: 'cascade' }),
+    note: text('note').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.tripYearId, t.memberId, t.siteId] })],
+)
+
 export const comments = pgTable(
   'comments',
   {

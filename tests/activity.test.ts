@@ -204,6 +204,8 @@ describe('the activity screen', () => {
     expect(describeAction('auth.sign_in', { method: 'a sign-in email', device: 'iPhone' })).toBe('Signed in with a sign-in email on an iPhone')
     expect(describeAction('auth.sign_in', { method: 'a link in an email', device: 'Mac' })).toBe('Signed in with a link in an email on a Mac')
     expect(describeAction('auth.sign_in', { method: '', device: 'Unknown device' })).toBe('Signed in')
+    expect(describeAction('sites.downvote', { siteName: 'Ediza Lake', note: 'Too far' })).toBe('Voted against Ediza Lake: "Too far"')
+    expect(describeAction('sites.downvote', { siteName: 'Ediza Lake', removed: true })).toBe('Took back their vote against Ediza Lake')
     expect(describeAction('dates.remove_option', { startDate: '2027-07-07', endDate: '2027-07-11', answers: 2 })).toBe('Removed the date option Jul 7 – 11, with 2 answers')
     expect(describeAction('trip.settings', { datePollDeadline: '2026-12-31' })).toBe('Set the date poll deadline to 2026-12-31')
     expect(describeAction('blackouts.add', { count: 7 })).toBe('Added 7 blackout date entries')

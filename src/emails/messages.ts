@@ -113,6 +113,23 @@ export function goingChase(year: number, url: string): Message {
   )
 }
 
+/**
+ * For members who have picked dates: the next thing is where to go. Points at the Sites page,
+ * where they can vote for sites, vote against one with a reason, or suggest a new one.
+ */
+export function sitesAsk(year: number, maxVotes: number, url: string): Message {
+  return build(
+    `Chuckfest ${year}: Help pick where we go`,
+    [
+      'Thanks for picking dates. Next question: where should we go?',
+      `Have a look at the sites and vote for the ones you like. You get up to ${maxVotes} votes and can change them any time.`,
+      'Not keen on a site? You can now vote against it, with a note saying why. And if a great spot is missing, use "Suggest a hike" at the top of the Sites page to add it.',
+    ],
+    { label: 'Look at the sites', url },
+    `thanks for picking dates for ${year}. Now help pick where we go: vote on sites, or suggest one.`,
+  )
+}
+
 export function pollNudge(kind: PollKind, year: number, deadline: string, url: string): Message {
   const c = POLL_COPY[kind]
   const by = day(deadline)

@@ -8,6 +8,7 @@ import {
   emergencyTripPlan,
   goingAsk,
   goingChase,
+  sitesAsk,
   lotteryReminder,
   permitAlarm,
   pollInvite,
@@ -191,13 +192,19 @@ export async function datedButUndecided(tripId: string): Promise<Member[]> {
   return everyone.filter((m) => heard.dated.has(m.id) && !heard.going.has(m.id)).sort(byName)
 }
 
-/** Send one email to each of a group, each with their own sign-in link to Home, plus copies for admins who asked. */
-async function sendToGroup(tripId: string, targets: Member[], kind: string, messageFor: (link: string) => Message): Promise<DeliverySummary> {
+/** Active members who have answered at least one date, whatever they said about going. */
+export async function datedMembers(tripId: string): Promise<Member[]> {
+  const [everyone, heard] = [await activeMembers(), await heardFrom(tripId)]
+  return everyone.filter((m) => heard.dated.has(m.id)).sort(byName)
+}
+
+/** Send one email to each of a group, each with their own sign-in link to `next` (Home unless given), plus copies for admins who asked. */
+async function sendToGroup(tripId: string, targets: Member[], kind: string, messageFor: (link: string) => Message, next = '/'): Promise<DeliverySummary> {
   const stamp = new Date().toISOString().slice(0, 16) // allow a re-send later, block double clicks
   const key = `${kind}:${tripId}`
   const results: SendResult[][] = []
-  for (const m of targets) results.push(await deliver(m, messageFor(linkFor(m, '/')), kind, `${key}:${m.id}:${stamp}`))
-  const copies = await sendCopies(targets, kind, key, stamp, (admin) => messageFor(linkFor(admin, '/')))
+  for (const m of targets) results.push(await deliver(m, messageFor(linkFor(m, next)), kind, `${key}:${m.id}:${stamp}`))
+  const copies = await sendCopies(targets, kind, key, stamp, (admin) => messageFor(linkFor(admin, next)))
   return { ...summarize(results), copies }
 }
 
@@ -213,6 +220,14 @@ export async function sendGoingChase(): Promise<DeliverySummary> {
   const trip = await getActiveTrip()
   if (!trip) throw new Error('No active trip')
   return sendToGroup(trip.id, await datedButUndecided(trip.id), 'chase_going', (link) => goingChase(trip.year, link))
+}
+
+/** Admin action: point everyone who has picked dates at the Sites page, to vote and suggest sites. */
+export async function sendSitesAsk(): Promise<DeliverySummary> {
+  const trip = await getActiveTrip()
+  if (!trip) throw new Error('No active trip')
+  if (trip.siteId) throw new Error('The site has already been chosen, so voting is closed.')
+  return sendToGroup(trip.id, await datedMembers(trip.id), 'ask_sites', (link) => sitesAsk(trip.year, trip.maxSiteVotes, link), '/sites')
 }
 
 const HOUR = 3_600_000

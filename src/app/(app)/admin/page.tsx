@@ -6,8 +6,8 @@ import { Button, Card, Field, inputClass, cn } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { sendingProblems } from '@/server/health'
-import { datedButUndecided, silentMembers, wantsEmailCopies } from '@/server/jobs'
-import { announce, askIfGoing, changeStage, chaseIfGoing, changeStageFromForm, copyMeOnEmails, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
+import { datedButUndecided, datedMembers, silentMembers, wantsEmailCopies } from '@/server/jobs'
+import { announce, askAboutSites, askIfGoing, changeStage, chaseIfGoing, changeStageFromForm, copyMeOnEmails, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
 
 export const metadata = { title: 'Admin' }
 
@@ -65,6 +65,8 @@ export default async function AdminTripPage() {
   const silent = trip.stage === 'dates' ? await silentMembers(trip.id) : null
   // And who picked dates but never answered "Are you going?": they get the cheekier one.
   const undecided = trip.stage === 'dates' ? await datedButUndecided(trip.id) : null
+  // Until a site is chosen: who has picked dates, and so is ready to look at where to go.
+  const dated = !trip.siteId && (trip.stage === 'dates' || trip.stage === 'site') ? await datedMembers(trip.id) : null
   const guide = STAGE_GUIDE[trip.stage]
   const nextStage = TRIP_STAGES[current + 1] as (typeof TRIP_STAGES)[number] | undefined
   return (
@@ -268,6 +270,28 @@ export default async function AdminTripPage() {
                 confirm={`Email ${undecided.length} ${undecided.length === 1 ? 'person' : 'people'} "You picked dates, but are you coming?"?`}
               >
                 Chase them
+              </ActionButton>
+            </div>
+          )}
+          {dated && (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0 max-w-xl">
+                <p className="font-semibold">Picked dates: now look at sites</p>
+                <p className="text-sm text-muted">
+                  {dated.length
+                    ? `Asks them to vote for sites, vote against any they don't want, or suggest a new one. It goes to the ${dated.length} who ${dated.length === 1 ? 'has' : 'have'} picked dates: ${dated.map((m) => m.name).join(', ')}.`
+                    : 'Asks people who have picked dates to vote on sites or suggest one. Nobody has picked dates yet.'}
+                </p>
+              </div>
+              <ActionButton
+                action={askAboutSites}
+                requireCurrent
+                size="sm"
+                variant="secondary"
+                disabled={!dated.length}
+                confirm={`Email ${dated.length} ${dated.length === 1 ? 'person' : 'people'} "Help pick where we go"?`}
+              >
+                Ask them to look at sites
               </ActionButton>
             </div>
           )}

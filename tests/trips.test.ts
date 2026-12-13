@@ -10,7 +10,10 @@ import {
   getAttendance,
   getBackups,
   getDatePoll,
+  downvoteSite,
+  getDownvotes,
   getVotes,
+  removeDownvote,
   removeVote,
   setAttendance,
   setDateResponse,
@@ -81,5 +84,67 @@ describe('trips', () => {
       { name: 'Ann', status: 'in' },
       { name: 'Bob', status: null },
     ])
+  })
+})
+
+describe('voting against a site', () => {
+  const setUp = async () => {
+    const m = await seedMember(db, { name: 'Ann' })
+    const other = await seedMember(db, { name: 'Bo' })
+    const trip = await createTrip(m.id, 2027)
+    const sites = []
+    for (let i = 0; i < 6; i++) sites.push(await seedSite(db, { name: `Lake ${i}` }))
+    return { m, other, trip, sites }
+  }
+
+  it('needs a reason, keeps it tidy, and shows who said what', async () => {
+    const { m, other, trip, sites } = await setUp()
+    await expect(downvoteSite(m.id, trip.id, sites[0].id, '   ')).rejects.toThrow(/Say why/)
+    await expect(downvoteSite(m.id, trip.id, sites[0].id, 'x'.repeat(201))).rejects.toThrow(/under 200/)
+    expect(await getDownvotes(trip.id)).toEqual([])
+
+    await downvoteSite(m.id, trip.id, sites[0].id, '  Too far\n to drive ')
+    await downvoteSite(other.id, trip.id, sites[0].id, 'Did it in 2019')
+    expect((await getDownvotes(trip.id)).map((v) => [v.name, v.note])).toEqual([
+      ['Ann', 'Too far to drive'],
+      ['Bo', 'Did it in 2019'],
+    ])
+    // Voting against again replaces the reason; it never makes a second vote.
+    await downvoteSite(m.id, trip.id, sites[0].id, 'Mosquitoes')
+    expect((await getDownvotes(trip.id)).filter((v) => v.name === 'Ann').map((v) => v.note)).toEqual(['Mosquitoes'])
+
+    await removeDownvote(m.id, trip.id, sites[0].id)
+    expect((await getDownvotes(trip.id)).map((v) => v.name)).toEqual(['Bo'])
+  })
+
+  it('is one or the other: a vote against replaces a vote for, and the reverse, leaving other sites alone', async () => {
+    const { m, trip, sites } = await setUp()
+    await voteForSite(m.id, trip.id, sites[0].id)
+    await voteForSite(m.id, trip.id, sites[1].id)
+
+    await downvoteSite(m.id, trip.id, sites[0].id, 'Changed my mind')
+    expect((await getVotes(trip.id)).map((v) => v.siteId)).toEqual([sites[1].id])
+    expect((await getDownvotes(trip.id)).map((v) => v.siteId)).toEqual([sites[0].id])
+
+    await voteForSite(m.id, trip.id, sites[0].id)
+    expect((await getVotes(trip.id)).map((v) => v.siteId).sort()).toEqual([sites[0].id, sites[1].id].sort())
+    expect(await getDownvotes(trip.id)).toEqual([])
+  })
+
+  it('does not use up votes, and a vote for a site is never counted from a vote against', async () => {
+    const { m, trip, sites } = await setUp()
+    for (const s of sites.slice(0, 5)) await voteForSite(m.id, trip.id, s.id)
+    // All 5 votes used: voting against a sixth site still works.
+    await downvoteSite(m.id, trip.id, sites[5].id, 'Permit odds are terrible')
+    expect(await getVotes(trip.id)).toHaveLength(5)
+    // Voting against one of the five frees that vote for another site.
+    await downvoteSite(m.id, trip.id, sites[0].id, 'Too crowded')
+    expect(await getVotes(trip.id)).toHaveLength(4)
+    await removeDownvote(m.id, trip.id, sites[5].id)
+    await voteForSite(m.id, trip.id, sites[5].id)
+    expect(await getVotes(trip.id)).toHaveLength(5)
+    // The vote for a site that is refused by the limit must not disturb a vote against it.
+    await expect(voteForSite(m.id, trip.id, sites[0].id)).rejects.toThrow(/all 5 votes/)
+    expect((await getDownvotes(trip.id)).map((v) => v.siteId)).toEqual([sites[0].id])
   })
 })

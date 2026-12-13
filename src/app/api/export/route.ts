@@ -15,6 +15,7 @@ import {
   permitWindows,
   sessions,
   sites,
+  siteDownvotes,
   siteVotes,
 } from '@/db/schema'
 import { getActiveTrip } from '@/server/trips'
@@ -123,6 +124,13 @@ export async function GET(request: NextRequest) {
 
     const tally = new Map<string, number>()
     for (const v of votes) tally.set(v.site, (tally.get(v.site) ?? 0) + 1)
+    // Votes against a site are counted apart from votes for it.
+    const against = await db
+      .select({ site: sites.name, n: count })
+      .from(siteDownvotes)
+      .innerJoin(sites, eq(sites.id, siteDownvotes.siteId))
+      .where(eq(siteDownvotes.tripYearId, trip.id))
+      .groupBy(sites.name)
 
     current = {
       year: trip.year,
@@ -145,6 +153,7 @@ export async function GET(request: NextRequest) {
       respondedToDates: new Set(dateResp.map((r) => r.memberId)).size,
       votedOnSites: new Set(votes.map((v) => v.memberId)).size,
       siteTally: [...tally.entries()].map(([site, votes]) => ({ site, votes })).sort((a, b) => b.votes - a.votes),
+      siteVotesAgainst: against.map((a) => ({ site: a.site, against: a.n })),
       attendance: {
         in: att.filter((a) => a.status === 'in').length,
         maybe: att.filter((a) => a.status === 'maybe').length,
