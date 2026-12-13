@@ -3,6 +3,7 @@
 import { useOptimistic, useState, useTransition } from 'react'
 import { Check, Plus } from 'lucide-react'
 import { cn } from '@/components/ui'
+import { reportProblem } from '@/lib/track'
 import { toggleVote } from './actions'
 
 export function VoteButton({
@@ -38,9 +39,13 @@ export function VoteButton({
             setState({ voted: next, count: state.count + (next ? 1 : -1) })
             try {
               const res = await toggleVote(siteId, next)
-              if (!res.ok) setError(res.error)
+              if (!res.ok) {
+                setError(res.error)
+                reportProblem(res.error)
+              }
             } catch {
               setError('Not saved. Reload the page and try again.')
+              reportProblem('Site vote not saved: the request did not reach the site')
             }
           })
         }

@@ -1,10 +1,14 @@
 'use client'
 
 import { useEffect } from 'react'
+import { flush, track } from '@/lib/track'
 
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
   useEffect(() => {
     console.error(error)
+    // Tell the admins: someone was shown the "hit a snag" page.
+    track('error', `Page failed to load: ${error instanceof Error ? error.message : String(error)}`)
+    flush()
   }, [error])
 
   return (

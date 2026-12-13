@@ -3,6 +3,7 @@ import { requireMember } from '@/server/session'
 import { getActiveTrip } from '@/server/trips'
 import { cn } from '@/components/ui'
 import { shortDate } from '@/lib/dates'
+import { Tracker } from '@/components/tracker'
 import { Landing, goldButton } from '../login/landing'
 
 export const metadata = { title: { absolute: 'Chuckfest' } }
@@ -19,6 +20,8 @@ export default async function HelloPage() {
   const what = trip?.stage === 'dates' && trip.datePollDeadline ? `Tell us if you're going and which dates work, by ${shortDate(trip.datePollDeadline)}.` : "Tell us if you're going and see where the plan stands."
 
   return (
+    <>
+    <Tracker />
     <Landing
       closer={{ text: `Dates first, then a site, then permits. ${what}`, href: '/', label: 'Update Status' }}
       hero={
@@ -34,5 +37,6 @@ export default async function HelloPage() {
         </>
       }
     />
+    </>
   )
 }

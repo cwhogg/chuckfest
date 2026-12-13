@@ -3,6 +3,7 @@ import { Shield } from 'lucide-react'
 import { requireMember } from '@/server/session'
 import { BottomNav, TopNav } from '@/components/nav'
 import { ServiceWorker } from '@/components/service-worker'
+import { Tracker } from '@/components/tracker'
 import { UpdateNotice } from '@/components/update-notice'
 
 export default async function AppLayout({ children }: LayoutProps<'/'>) {
@@ -42,6 +43,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
       <main className="mx-auto max-w-5xl px-4 py-5 sm:py-8">{children}</main>
       <BottomNav />
       <ServiceWorker />
+      <Tracker />
     </div>
   )
 }

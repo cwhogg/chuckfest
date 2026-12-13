@@ -3,6 +3,7 @@
 import { useState, useTransition, type ReactNode } from 'react'
 import type { ActionResult } from '@/server/result'
 import { pageIsCurrent } from '@/lib/freshness'
+import { reportProblem } from '@/lib/track'
 import { Button } from './ui'
 
 /**
@@ -45,7 +46,10 @@ export function ActionButton({
       }
       try {
         const res = await action()
-        if (!res.ok) setError(res.error)
+        if (!res.ok) {
+          setError(res.error)
+          reportProblem(res.error)
+        }
         else {
           if (typeof res.data === 'string') setNote(res.data)
           onDone?.()
@@ -53,6 +57,7 @@ export function ActionButton({
       } catch {
         // The request never reached the site: the connection dropped or the page is out of date.
         setError('That did not go through. Reload the page and try again.')
+        reportProblem('Button press did not go through: the request did not reach the site')
       }
     })
 

@@ -3,6 +3,7 @@
 import { useOptimistic, useState, useTransition } from 'react'
 import type { Attendance } from '@/db/schema'
 import { cn } from '@/components/ui'
+import { reportProblem } from '@/lib/track'
 import { setMyAttendance } from './actions'
 
 const OPTIONS: { value: Attendance; label: string; short: string; on: string }[] = [
@@ -33,9 +34,13 @@ export function AttendancePicker({ current, compact = false }: { current: Attend
           setValue(o.value)
           try {
             const res = await setMyAttendance(o.value)
-            if (!res.ok) setError(res.error)
+            if (!res.ok) {
+              setError(res.error)
+              reportProblem(res.error)
+            }
           } catch {
             setError('Not saved. Reload the page and try again.')
+            reportProblem('"Are you going?" not saved: the request did not reach the site')
           }
         })
       }

@@ -3,6 +3,7 @@
 import { useOptimistic, useState, useTransition } from 'react'
 import type { DateResponse } from '@/db/schema'
 import { cn, inputClass } from '@/components/ui'
+import { reportProblem } from '@/lib/track'
 import { noteOnDate, respondToDate } from './actions'
 
 const CHOICES: { value: DateResponse; label: string; on: string }[] = [
@@ -42,10 +43,14 @@ export function DateChoice({ optionId, mine, note, disabled }: { optionId: strin
                 try {
                   const res = await respondToDate(optionId, c.value)
                   if (res.ok) setSaved(true)
-                  else setError(res.error)
+                  else {
+                    setError(res.error)
+                    reportProblem(res.error)
+                  }
                 } catch {
                   // The request never reached the site (connection dropped, or the page is out of date).
                   setError('Not saved. Reload the page and try again.')
+                  reportProblem('Date answer not saved: the request did not reach the site')
                 }
               })
             }
@@ -80,12 +85,16 @@ function DateNote({ optionId, note, disabled }: { optionId: string; note: string
       setError(null)
       try {
         const res = await noteOnDate(optionId, value)
-        if (!res.ok) return setError(res.error)
+        if (!res.ok) {
+          reportProblem(res.error)
+          return setError(res.error)
+        }
         setStored(res.data ?? null)
         setText(res.data ?? '')
         setEditing(false)
       } catch {
         setError('Not saved. Reload the page and try again. What you typed is still here.')
+        reportProblem('Date note not saved: the request did not reach the site')
       }
     })
 
