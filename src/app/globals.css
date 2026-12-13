@@ -66,3 +66,55 @@
     animation: none;
   }
 }
+
+/* Sites map: the label beside a pin. */
+.cf-site-tip,
+.cf-site-card {
+  font-family: inherit;
+}
+
+/* The hover label must not catch the pointer, or it would flicker as it appears under it. */
+.cf-site-tip {
+  pointer-events: none;
+}
+
+.cf-site-tip .maplibregl-popup-content,
+.cf-site-card .maplibregl-popup-content {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.6rem;
+  background: var(--color-card);
+  color: var(--color-ink);
+  box-shadow: 0 6px 18px rgb(20 35 27 / 0.18);
+}
+
+.cf-site-card .maplibregl-popup-content {
+  padding-right: 1.75rem;
+}
+
+.cf-site-tip .maplibregl-popup-tip,
+.cf-site-card .maplibregl-popup-tip {
+  border-top-color: var(--color-card);
+  border-bottom-color: var(--color-card);
+}
+
+.cf-site-label {
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+.cf-site-label strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.cf-site-label span {
+  color: var(--color-muted);
+}
+
+.cf-site-label a {
+  margin-top: 0.2rem;
+  font-weight: 600;
+  color: var(--color-lake);
+}

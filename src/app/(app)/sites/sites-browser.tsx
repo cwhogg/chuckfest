@@ -40,6 +40,8 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>('score')
   const [view, setView] = useState<'list' | 'map'>('list')
+  // The site being pointed at, on a card or on the map: its card and its pin light up together.
+  const [active, setActive] = useState<string | null>(null)
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -100,7 +102,12 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <ul className={cn('space-y-2', view === 'map' && 'hidden lg:block')}>
           {shown.map((r) => (
-            <li key={r.id} className={cn('flex gap-3 rounded-xl border bg-card p-3', r.highlight ? 'border-gold' : 'border-line')}>
+            <li
+              key={r.id}
+              onMouseEnter={() => setActive(r.id)}
+              onMouseLeave={() => setActive(null)}
+              className={cn('flex gap-3 rounded-xl border bg-card p-3 transition-shadow', r.highlight ? 'border-gold' : 'border-line', active === r.id && 'ring-2 ring-gold')}
+            >
               <Link href={`/sites/${r.id}`} className="shrink-0">
                 {r.photo ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -150,7 +157,7 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
         </ul>
 
         <div className={cn('lg:sticky lg:top-20 lg:h-[calc(100dvh-7rem)]', view === 'list' && 'hidden lg:block')}>
-          <SiteMapLazy sites={mapSites} legend className="h-[calc(100dvh-13rem)] lg:h-full" />
+          <SiteMapLazy sites={mapSites} legend activeId={active} onHover={setActive} className="h-[calc(100dvh-13rem)] lg:h-full" />
         </div>
       </div>
     </div>
