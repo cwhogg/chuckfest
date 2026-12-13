@@ -481,6 +481,9 @@ export const tripTracks = pgTable(
       .notNull()
       .references(() => tripYears.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
+    /** Which Chuckfest the tracks are from, and where it was. Shown on the map beside every track. */
+    year: integer('year'),
+    location: text('location'),
     data: jsonb('data').$type<GpxData>().notNull(),
     createdById: text('created_by_id').references(() => members.id, { onDelete: 'set null' }),
     createdAt: createdAt(),

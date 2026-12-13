@@ -105,10 +105,16 @@ export function describeAction(action: string, details: Details, names: { member
       return `Removed the dose product ${str(details.name)}`
     case 'dose.notes':
       return 'Edited the dose notes'
-    case 'map.track_add':
-      return `Shared the GPX file ${str(details.name)} on the map (${plural(num(details.tracks), 'track')}, ${plural(num(details.waypoints), 'waypoint')})`
+    case 'map.track_add': {
+      const from = [num(details.year) || '', str(details.location)].filter(Boolean).join(' · ')
+      return `Shared the track file ${str(details.name)} on the map${from ? `, from ${from}` : ''} (${plural(num(details.tracks), 'track')}, ${plural(num(details.waypoints), 'waypoint')})`
+    }
+    case 'map.track_label': {
+      const from = [num(details.year) || '', str(details.location)].filter(Boolean).join(' · ')
+      return from ? `Labelled the track file ${str(details.name)} as ${from}` : `Removed the year and place from the track file ${str(details.name)}`
+    }
     case 'map.track_remove':
-      return `Removed the GPX file ${str(details.name)} from the map`
+      return `Removed the track file ${str(details.name)} from the map`
     case 'blackouts.edit':
       return `Reworded the reason for the date to avoid on ${range(details)}`
     case 'blackouts.yearly':

@@ -34,6 +34,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 
 export function TripAreaAdmin({
   tools,
   tracksBox,
+  tracksLabel,
   viewBox,
   tripLabel,
   onShow,
@@ -41,6 +42,7 @@ export function TripAreaAdmin({
   tools: TripAreaTools
   /** The tracks on the map with a margin around them, when there are any. */
   tracksBox: Bbox | null
+  tracksLabel: string
   viewBox: () => Bbox | null
   tripLabel: string
   onShow: (box: Bbox) => void
@@ -75,7 +77,7 @@ export function TripAreaAdmin({
           <label className="flex items-start gap-2">
             <input type="radio" name="trip-area" checked={source === 'tracks'} onChange={() => setSource('tracks')} className="mt-1" />
             <span>
-              The tracks on the map, with room around them
+              {tracksLabel}
               <span className="block text-xs text-muted">{describe(tracksBox).text}</span>
             </span>
           </label>

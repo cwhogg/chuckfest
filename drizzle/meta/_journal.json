@@ -92,6 +92,13 @@
       "when": 1797183702319,
       "tag": "0012_site_downvotes",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797187139280,
+      "tag": "0013_track_year_and_location",
+      "breakpoints": true
     }
   ]
 }
