@@ -3,14 +3,14 @@ import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { magicLink } from 'better-auth/plugins/magic-link'
 import { nextCookies } from 'better-auth/next-js'
-import { createAuthEndpoint, APIError } from 'better-auth/api'
+import { createAuthEndpoint, getSessionFromCtx, APIError } from 'better-auth/api'
 import { setSessionCookie } from 'better-auth/cookies'
 import * as z from 'zod'
 import { and, eq, gt, sql } from 'drizzle-orm'
 import { db } from '@/db'
 import { auditLog, members, sessions, accounts, verifications, notifications } from '@/db/schema'
 import { sendEmail } from '@/server/notify'
-import { verifyEmailLink } from '@/server/links'
+import { launchKeyMember, verifyEmailLink, verifyLaunchKey } from '@/server/links'
 import { magicLinkEmail } from '@/emails/magic-link'
 import { emailLanding, safeNextPath, siteOrigin, trustedOrigins } from '@/lib/site-url'
 import { deviceLabel } from '@/lib/device'
@@ -48,8 +48,23 @@ const personalLink = () => ({
         return signInAndRedirect(ctx, user.id, emailLanding(ctx.query.next, Boolean(earlier)))
       },
     ),
+    // The Chuckfest icon on a phone's Home Screen opens this (see src/app/api/app-manifest). An
+    // installed app does not share Safari's sign-in, so the icon carries the member's own key.
+    appLaunch: createAuthEndpoint(
+      '/app-launch',
+      { method: 'GET', query: z.object({ k: z.string().min(20), next: z.string().optional() }) },
+      async (ctx) => {
+        const memberId = launchKeyMember(ctx.query.k)
+        const [user] = memberId ? await db.select({ id: members.id, isActive: members.isActive, token: members.personalLinkToken }).from(members).where(eq(members.id, memberId)) : []
+        if (!user?.isActive || !user.token || !verifyLaunchKey(ctx.query.k, user.id, user.token)) throw ctx.redirect('/login?error=link')
+        // Already signed in on this phone as this member: just open the app, with no new session.
+        const current = await getSessionFromCtx(ctx).catch(() => null)
+        if (current?.user.id === user.id) throw ctx.redirect(safeNextPath(ctx.query.next))
+        return signInAndRedirect(ctx, user.id, ctx.query.next)
+      },
+    ),
   },
-  rateLimit: [{ pathMatcher: (p: string) => p.startsWith('/personal-link') || p.startsWith('/email-link'), window: 60, max: 10 }],
+  rateLimit: [{ pathMatcher: (p: string) => p.startsWith('/personal-link') || p.startsWith('/email-link') || p.startsWith('/app-launch'), window: 60, max: 20 }],
 })
 
 type LinkContext = Parameters<typeof setSessionCookie>[0]
@@ -83,7 +98,7 @@ export const auth = betterAuth({
         after: async (session, context) => {
           try {
             const path = (context as { path?: string } | null)?.path ?? ''
-            const method = path.includes('personal-link') ? 'a personal link' : path.includes('email-link') ? 'a link in an email' : path.includes('magic-link') ? 'a sign-in email' : ''
+            const method = path.includes('app-launch') ? 'the Home Screen app' : path.includes('personal-link') ? 'a personal link' : path.includes('email-link') ? 'a link in an email' : path.includes('magic-link') ? 'a sign-in email' : ''
             await db.insert(auditLog).values({ memberId: session.userId, action: 'auth.sign_in', details: { method, device: deviceLabel(session.userAgent) } })
           } catch {
             // Never let logging stop someone signing in.

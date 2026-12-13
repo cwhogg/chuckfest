@@ -2,8 +2,9 @@ import { requireAdmin } from '@/server/session'
 import { getActiveTrip, getBackups, getVotes } from '@/server/trips'
 import { getSite, listSites } from '@/server/sites'
 import { listTripTracks } from '@/server/tracks'
+import { getTripMap, tripMapAudience, tripMapReadiness } from '@/server/trip-map'
 import { TrailMapLazy } from '@/components/trail-map/trail-map-lazy'
-import { shareTracks, unshareTracks } from './actions'
+import { clearTripArea, setTripArea, setTripAudience, shareTracks, unshareTracks } from './actions'
 
 export const metadata = { title: 'Admin · Map' }
 
@@ -14,12 +15,15 @@ export const metadata = { title: 'Admin · Map' }
 export default async function AdminMapPage() {
   await requireAdmin()
   const trip = await getActiveTrip()
-  const [files, site, sites, votes, backups] = await Promise.all([
+  const [files, site, sites, votes, backups, tripMap, audience, phones] = await Promise.all([
     trip ? listTripTracks(trip.id) : [],
     trip?.siteId ? getSite(trip.siteId) : null,
     listSites(),
     trip ? getVotes(trip.id) : [],
     trip ? getBackups(trip.id) : [],
+    trip ? getTripMap(trip.id) : null,
+    tripMapAudience(),
+    trip ? tripMapReadiness(trip.id) : [],
   ])
   return (
     <>
@@ -42,6 +46,18 @@ export default async function AdminMapPage() {
         tripLabel={trip ? `Chuckfest ${trip.year}` : 'Chuckfest'}
         share={shareTracks}
         unshare={unshareTracks}
+        tripArea={
+          trip
+            ? {
+                current: tripMap,
+                audience,
+                phones: phones.map((p) => ({ name: p.name, status: p.status, provenOffline: p.provenOffline, installed: p.installed, device: p.device, at: p.at.toISOString() })),
+                setArea: setTripArea,
+                clearArea: clearTripArea,
+                setAudience: setTripAudience,
+              }
+            : null
+        }
       />
     </>
   )

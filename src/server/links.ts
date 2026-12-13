@@ -31,3 +31,24 @@ export function verifyEmailLink(memberId: string, expires: number, signature: st
   const given = Buffer.from(signature)
   return expected.length === given.length && timingSafeEqual(expected, given)
 }
+
+/**
+ * The key carried by the Chuckfest icon on a member's Home Screen, so opening the app signs
+ * them in without an email. It is made from their personal link, so reissuing that link turns
+ * every old icon off. It does not expire: a phone taken into the mountains must still open.
+ */
+export function launchKey(memberId: string, personalToken: string) {
+  return `${memberId}.${createHmac('sha256', secret()).update(`launch.${memberId}.${personalToken}`).digest('base64url')}`
+}
+
+/** The member a launch key claims to be for (not yet checked). */
+export function launchKeyMember(key: string): string | null {
+  const at = key.indexOf('.')
+  return at > 0 ? key.slice(0, at) : null
+}
+
+export function verifyLaunchKey(key: string, memberId: string, personalToken: string) {
+  const expected = Buffer.from(launchKey(memberId, personalToken))
+  const given = Buffer.from(key)
+  return expected.length === given.length && timingSafeEqual(expected, given)
+}

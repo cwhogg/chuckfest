@@ -1,10 +1,22 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Shield } from 'lucide-react'
-import { requireMember } from '@/server/session'
+import { getMember, requireMember } from '@/server/session'
+import { launchKeyFor } from '@/server/trip-map'
 import { BottomNav, TopNav } from '@/components/nav'
 import { ServiceWorker } from '@/components/service-worker'
 import { Tracker } from '@/components/tracker'
 import { UpdateNotice } from '@/components/update-notice'
+
+/**
+ * A member's pages link their own app manifest, so a Chuckfest icon added to the Home Screen
+ * from any of them opens already signed in as that member.
+ */
+export async function generateMetadata(): Promise<Metadata> {
+  const member = await getMember()
+  if (!member) return {}
+  return { manifest: `/api/app-manifest?k=${encodeURIComponent(await launchKeyFor(member.id))}` }
+}
 
 export default async function AppLayout({ children }: LayoutProps<'/'>) {
   const member = await requireMember()

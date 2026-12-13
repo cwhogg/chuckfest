@@ -14,7 +14,7 @@ export function SignOutButton() {
         } catch {
           // Fall through: a full page load below shows whether the sign-out took.
         }
-        // The map page saved for offline use was made for this member; saved map areas are kept.
+        // The saved trip map stays on the phone: it must still open on the trail (see forgetSavedPage).
         await forgetSavedPage().catch(() => {})
         // A full page load on purpose: it clears everything from the signed-in session, and if the
         // site's address has changed since this page opened it lands on the right one.

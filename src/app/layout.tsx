@@ -19,6 +19,8 @@ export const metadata: Metadata = {
   // Icons come from the files next to this one (icon.svg, favicon.ico, apple-icon.png).
   // The link-preview image is stored with the landing photos (see scripts/make-brand-images.mjs).
   metadataBase: new URL(siteOrigin()),
+  // Lets the app be added to a phone's Home Screen. Signed-in pages link a personal version (see the (app) layout).
+  manifest: '/api/app-manifest',
   openGraph: {
     type: 'website',
     siteName: 'Chuckfest',
