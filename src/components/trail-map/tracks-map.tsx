@@ -7,11 +7,13 @@ import { Crosshair, LocateFixed } from 'lucide-react'
 import { cn } from '@/components/ui'
 import { unionBbox } from '@/lib/geo'
 import { ForegroundGps, type GpsState } from '@/lib/gps'
+import { trackLabel } from '@/lib/track-labels'
 import type { TripMap, TripMapReport } from '@/lib/trip-map'
 import { gpxBbox, type GpxData } from '@/lib/gpx'
 import { addMapIcons } from './icons'
 import { MAP_ATTRIBUTION, setUpMapLoading } from './protocol'
 import { TRACKS_BELOW, TRACK_COLORS, trailMapStyle } from './style'
+import { addTrackLabelLayers, trackTagFeatures } from './track-annotations'
 import { TripMapSaver } from './trip-map-saver'
 import { FILL_CLASSES, useFillBelow } from './use-fill'
 
@@ -35,7 +37,7 @@ export function TracksMap({
   files,
   field,
 }: {
-  files: { id: string; name: string; data: GpxData }[]
+  files: { id: string; name: string; year: number | null; location: string | null; data: GpxData }[]
   /** The trail tools, for the people they are switched on for. */
   field?: { tripMap: TripMap | null; isAdmin: boolean; report: (r: TripMapReport) => Promise<unknown> }
 }) {
@@ -51,10 +53,18 @@ export function TracksMap({
   useFillBelow(anchor)
 
   const tracks = useMemo(
-    () => files.flatMap((file) => file.data.tracks.map((track, i) => ({ key: `${file.id}:${i}`, track }))).map((t, i) => ({ ...t, color: TRACK_COLORS[i % TRACK_COLORS.length] })),
+    () =>
+      files
+        .flatMap((file) => file.data.tracks.map((track, i) => ({ key: `${file.id}:${i}`, fileId: file.id, label: trackLabel(file) ?? '', track })))
+        .map((t, i) => ({ ...t, color: TRACK_COLORS[i % TRACK_COLORS.length] })),
     [files],
   )
-  const box = useMemo(() => unionBbox(files.map((f) => gpxBbox(f.data))), [files])
+  const allBox = useMemo(() => unionBbox(files.map((f) => gpxBbox(f.data))), [files])
+  // With a trip map set, the page opens on the trip; otherwise on every track there is.
+  const tripBox = field?.tripMap?.bbox
+  const box = tripBox ?? allBox
+  // Tracks listed under the Chuckfest they are from, newest first (the order they arrive in).
+  const groups = useMemo(() => files.map((file) => ({ id: file.id, label: trackLabel(file) ?? file.name, tracks: tracks.filter((t) => t.fileId === file.id) })).filter((g) => g.tracks.length), [files, tracks])
 
   useEffect(() => {
     if (!el.current || map.current) return
@@ -78,6 +88,7 @@ export function TracksMap({
       m.addSource('waypoints', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       m.addLayer({ id: 'track-casing', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 6.5, 'line-opacity': 0.9 } }, TRACKS_BELOW)
       m.addLayer({ id: 'track-line', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 3.5 } }, TRACKS_BELOW)
+      addTrackLabelLayers(m)
       m.addSource('me', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
       m.addLayer({ id: 'me-accuracy', type: 'fill', source: 'me', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.14 } })
       m.addLayer({ id: 'me-dot', type: 'circle', source: 'me', filter: ['==', ['geometry-type'], 'Point'], paint: { 'circle-radius': 7.5, 'circle-color': '#2563eb', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } })
@@ -119,10 +130,11 @@ export function TracksMap({
       type: 'FeatureCollection',
       features: tracks.map((t) => ({
         type: 'Feature',
-        properties: { color: t.color },
+        properties: { color: t.color, label: t.label },
         geometry: { type: 'MultiLineString', coordinates: t.track.lines.map((l) => l.map(([lon, lat]) => [lon, lat])) },
       })),
     })
+    ;(m.getSource('track-tags') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: trackTagFeatures(files) })
     ;(m.getSource('waypoints') as maplibregl.GeoJSONSource).setData({
       type: 'FeatureCollection',
       features: files.flatMap((f) => f.data.waypoints.map((w) => ({ type: 'Feature' as const, properties: { name: w.name }, geometry: { type: 'Point' as const, coordinates: [w.lon, w.lat] } }))),
@@ -193,16 +205,29 @@ export function TracksMap({
     <div ref={anchor}>
       <div className={FILL_CLASSES}>
         <div ref={el} className="h-full w-full bg-[#f1efe4]" role="application" aria-label="Map of the tracks shared for the trip" />
-        {tracks.length > 0 && (
-          <ul aria-label="Tracks on the map" className="absolute left-3 top-3 z-10 max-w-[75%] space-y-1 rounded-lg border border-line bg-card/95 px-3 py-2 text-sm shadow-sm">
-            {tracks.map((t) => (
-              <li key={t.key} className="flex items-baseline gap-2">
-                <span aria-hidden className="h-1.5 w-6 shrink-0 -translate-y-0.5 rounded-full" style={{ backgroundColor: t.color }} />
-                <span className="font-semibold leading-snug text-ink">{t.track.name}</span>
-                <span className="shrink-0 text-muted">{t.track.stats.miles} mi</span>
-              </li>
-            ))}
-          </ul>
+        {groups.length > 0 && (
+          // Every year's tracks, each under its year and place. Folded away when there are many, so the map stays the main thing.
+          <details open={tracks.length <= 4} className="absolute left-3 top-3 z-10 max-h-[55%] max-w-[78%] overflow-y-auto rounded-lg border border-line bg-card/95 px-3 py-2 text-sm shadow-sm sm:max-w-sm">
+            <summary className="cursor-pointer font-semibold text-ink">
+              Tracks on the map ({tracks.length})
+            </summary>
+            <ul className="mt-1.5 space-y-2">
+              {groups.map((group) => (
+                <li key={group.id}>
+                  <p className="font-display text-[15px] font-semibold leading-snug text-bark">{group.label}</p>
+                  <ul className="mt-0.5 space-y-0.5">
+                    {group.tracks.map((t) => (
+                      <li key={t.key} className="flex items-baseline gap-2">
+                        <span aria-hidden className="h-1.5 w-6 shrink-0 -translate-y-0.5 rounded-full" style={{ backgroundColor: t.color }} />
+                        <span className="leading-snug text-ink">{t.track.name}</span>
+                        <span className="shrink-0 text-muted">{t.track.stats.miles} mi</span>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
         {field && (
           <>

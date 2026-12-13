@@ -130,7 +130,7 @@ const round = ([lon, lat, ele]: TrackPoint): TrackPoint => [Number(lon.toFixed(6
  * can act on when the file is not GPX or holds nothing to show.
  */
 export function parseGpx(xml: string, fallbackName = 'Track'): GpxData {
-  if (xml.length > MAX_GPX_BYTES) throw new Error('That file is too large. GPX files up to 12 MB can be read.')
+  if (xml.length > MAX_GPX_BYTES) throw new Error('That file is too large. Track files up to 12 MB can be read.')
   let doc: Node
   try {
     doc = parser.parse(xml) as Node
@@ -141,29 +141,52 @@ export function parseGpx(xml: string, fallbackName = 'Track'): GpxData {
   // An empty <gpx/> parses to an empty string rather than an object.
   const root: Node = doc.gpx && typeof doc.gpx === 'object' ? (doc.gpx as Node) : {}
 
-  const tracks: GpxTrack[] = []
-  const add = (name: string, kind: 'track' | 'route', rawLines: TrackPoint[][]) => {
-    const full = rawLines.filter((l) => l.length > 1)
-    if (!full.length || tracks.length >= MAX_TRACKS) return
-    const stats = statsFor(full)
-    const share = Math.max(2, Math.floor(MAX_POINTS_PER_TRACK / full.length))
-    tracks.push({ name: name.slice(0, 120) || `${fallbackName}${tracks.length ? ` ${tracks.length + 1}` : ''}`, kind, lines: full.map((l) => thin(l, share).map(round)), stats })
-  }
+  const found = collectTracks(fallbackName)
   for (const trk of list(root.trk)) {
-    add(text(trk.name), 'track', list(trk.trkseg).map((seg) => list(seg.trkpt).map(point).filter((p): p is TrackPoint => !!p)))
+    found.track(text(trk.name), 'track', list(trk.trkseg).map((seg) => list(seg.trkpt).map(point).filter((p): p is TrackPoint => !!p)))
   }
   for (const rte of list(root.rte)) {
-    add(text(rte.name), 'route', [list(rte.rtept).map(point).filter((p): p is TrackPoint => !!p)])
+    found.track(text(rte.name), 'route', [list(rte.rtept).map(point).filter((p): p is TrackPoint => !!p)])
   }
-  const waypoints: GpxWaypoint[] = []
   for (const wpt of list(root.wpt)) {
     const p = point(wpt)
-    if (!p || waypoints.length >= MAX_WAYPOINTS) continue
-    const [lon, lat, ele] = round(p)
-    waypoints.push({ name: text(wpt.name).slice(0, 120) || 'Waypoint', lon, lat, ele, note: (text(wpt.desc) || text(wpt.cmt)).slice(0, 300) || null })
+    if (p) found.waypoint(text(wpt.name), p, text(wpt.desc) || text(wpt.cmt))
   }
-  if (!tracks.length && !waypoints.length) throw new Error('No tracks, routes or waypoints were found in that file.')
-  return { tracks, waypoints }
+  return found.done()
+}
+
+/**
+ * Gathers what a track file holds, whatever its format (see track-files.ts for the others):
+ * stats are measured on every point, then the lines are thinned for storage. `done` throws a
+ * message a person can act on when nothing was found.
+ */
+export function collectTracks(fallbackName = 'Track') {
+  const tracks: GpxTrack[] = []
+  const waypoints: GpxWaypoint[] = []
+  return {
+    track(name: string, kind: 'track' | 'route', rawLines: TrackPoint[][]) {
+      const full = rawLines.filter((l) => l.length > 1)
+      if (!full.length || tracks.length >= MAX_TRACKS) return
+      const stats = statsFor(full)
+      const share = Math.max(2, Math.floor(MAX_POINTS_PER_TRACK / full.length))
+      tracks.push({ name: name.slice(0, 120) || `${fallbackName}${tracks.length ? ` ${tracks.length + 1}` : ''}`, kind, lines: full.map((l) => thin(l, share).map(round)), stats })
+    },
+    waypoint(name: string, at: TrackPoint, note = '') {
+      if (waypoints.length >= MAX_WAYPOINTS) return
+      const [lon, lat, ele] = round(at)
+      waypoints.push({ name: name.slice(0, 120) || 'Waypoint', lon, lat, ele, note: note.slice(0, 300) || null })
+    },
+    done(): GpxData {
+      if (!tracks.length && !waypoints.length) throw new Error('No tracks, routes or waypoints were found in that file.')
+      return { tracks, waypoints }
+    },
+  }
+}
+
+/** A point from numbers read out of a file, or null when it is not a place on Earth. */
+export function trackPoint(lon: number, lat: number, ele?: number | null): TrackPoint | null {
+  if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null
+  return [lon, lat, ele != null && Number.isFinite(ele) && ele > -500 && ele < 9000 ? ele : null]
 }
 
 /**

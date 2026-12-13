@@ -1,10 +1,10 @@
 import { requireAdmin } from '@/server/session'
 import { getActiveTrip, getBackups, getVotes } from '@/server/trips'
 import { getSite, listSites } from '@/server/sites'
-import { listTripTracks } from '@/server/tracks'
+import { listTracks, trackYears } from '@/server/tracks'
 import { getTripMap, tripMapAudience, tripMapReadiness } from '@/server/trip-map'
 import { TrailMapLazy } from '@/components/trail-map/trail-map-lazy'
-import { clearTripArea, setTripArea, setTripAudience, shareTracks, unshareTracks } from './actions'
+import { clearTripArea, relabelTracks, setTripArea, setTripAudience, shareTracks, unshareTracks } from './actions'
 
 export const metadata = { title: 'Admin · Map' }
 
@@ -15,8 +15,9 @@ export const metadata = { title: 'Admin · Map' }
 export default async function AdminMapPage() {
   await requireAdmin()
   const trip = await getActiveTrip()
-  const [files, site, sites, votes, backups, tripMap, audience, phones] = await Promise.all([
-    trip ? listTripTracks(trip.id) : [],
+  const [files, years, site, sites, votes, backups, tripMap, audience, phones] = await Promise.all([
+    listTracks(),
+    trackYears(),
     trip?.siteId ? getSite(trip.siteId) : null,
     listSites(),
     trip ? getVotes(trip.id) : [],
@@ -29,7 +30,10 @@ export default async function AdminMapPage() {
     <>
       <h1 className="sr-only">Planning map</h1>
       <TrailMapLazy
-        shared={files.map((f) => ({ id: f.id, name: f.name, data: f.data }))}
+        shared={files.map((f) => ({ id: f.id, name: f.name, year: f.year, location: f.location, data: f.data }))}
+        years={years}
+        tripYear={trip?.year ?? null}
+        relabel={relabelTracks}
         sites={sites
           .filter((s) => s.latitude != null && s.longitude != null)
           .map((s) => ({

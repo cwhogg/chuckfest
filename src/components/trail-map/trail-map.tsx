@@ -8,7 +8,9 @@ import type { ActionResult } from '@/server/result'
 import { Button, cn, inputClass } from '@/components/ui'
 import { DifficultyBadge } from '@/components/difficulty-badge'
 import { bboxOf, bboxSizeMiles, padBbox, unionBbox, type Bbox } from '@/lib/geo'
-import { gpxBbox, parseGpx, statsLine, trackDifficulty, type GpxData } from '@/lib/gpx'
+import { gpxBbox, statsLine, trackDifficulty, type GpxData } from '@/lib/gpx'
+import { TRACK_FILE_ACCEPT, TRACK_FILE_KINDS, readTrackFile, trackFileTitle } from '@/lib/track-files'
+import { trackLabel, type TrackLabel, type TrackYear } from '@/lib/track-labels'
 import { ForegroundGps, type GpsState } from '@/lib/gps'
 import { LAYER_GROUPS, MAP_LAYERS, swatch } from '@/lib/map-layers'
 import { formatBytes, planCount, planDownload, planProblem, type SavedRegion } from '@/lib/offline-map'
@@ -16,12 +18,13 @@ import { addMapIcons } from './icons'
 import { listLocalFiles, removeLocalFile, saveLocalFile, type LocalFile } from './local-tracks'
 import { Overlays } from './overlays'
 import { deleteRegion, downloadRegion, listRegions, offlineSupported, saveShell, shellSaved, type Progress } from './offline'
+import { TrackLabelForm, addTrackLabelLayers, trackTagFeatures } from './track-annotations'
 import { TripAreaAdmin, type TripAreaTools } from './trip-area-admin'
 import { MAP_ATTRIBUTION, setUpMapLoading } from './protocol'
 import { TRACKS_BELOW, TRACK_COLORS, trailMapStyle } from './style'
 import { FILL_CLASSES, useFillBelow } from './use-fill'
 
-export type SharedFile = { id: string; name: string; data: GpxData }
+export type SharedFile = { id: string; name: string; year: number | null; location: string | null; data: GpxData }
 type MapFile = SharedFile & { local: boolean }
 /** A candidate site, as a pin: colored by its score, sized by its votes. */
 export type SitePin = { id: string; name: string; lon: number; lat: number; totalScore: number | null; votes: number; highlight?: 'chosen' | 'backup' }
@@ -74,6 +77,9 @@ export function TrailMap({
   tripLabel,
   share,
   unshare,
+  relabel,
+  years,
+  tripYear,
   tripArea,
 }: {
   shared: SharedFile[]
@@ -82,8 +88,13 @@ export function TrailMap({
   /** Where the map opens when there are no tracks: the chosen site, if there is one. */
   focus: { lon: number; lat: number } | null
   tripLabel: string
-  share: (name: string, data: unknown) => Promise<ActionResult<unknown>>
+  share: (name: string, data: unknown, label: TrackLabel) => Promise<ActionResult<unknown>>
   unshare: (id: string) => Promise<ActionResult<unknown>>
+  relabel: (id: string, label: TrackLabel) => Promise<ActionResult<unknown>>
+  /** The years a track can be from, with where each Chuckfest was. */
+  years: TrackYear[]
+  /** The year being planned, when there is one. */
+  tripYear: number | null
   /** Setting the one area every member saves from the Map tab; absent when no trip is being planned. */
   tripArea: TripAreaTools | null
 }) {
@@ -107,12 +118,20 @@ export function TrailMap({
   const [online, setOnline] = useState(() => navigator.onLine)
   const [fileNote, setFileNote] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  // A file that has been read and is waiting for its year and place before it is shared.
+  const [pending, setPending] = useState<{ name: string; data: GpxData } | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
 
   // --- Tracks: the trip's shared files, then files opened on this device -------------------
-  const files: MapFile[] = useMemo(() => [...shared.map((f) => ({ ...f, local: false })), ...localFiles.map((f) => ({ id: f.id, name: f.name, data: f.data, local: true }))], [shared, localFiles])
+  const files: MapFile[] = useMemo(
+    () => [...shared.map((f) => ({ ...f, local: false })), ...localFiles.map((f) => ({ id: f.id, name: f.name, year: null, location: null, data: f.data, local: true }))],
+    [shared, localFiles],
+  )
   const tracks = useMemo(
     () =>
-      files.flatMap((file) => file.data.tracks.map((track, i) => ({ key: `${file.id}:${i}`, fileId: file.id, track }))).map((t, i) => ({ ...t, color: TRACK_COLORS[i % TRACK_COLORS.length] })),
+      files
+        .flatMap((file) => file.data.tracks.map((track, i) => ({ key: `${file.id}:${i}`, fileId: file.id, label: trackLabel(file) ?? '', track })))
+        .map((t, i) => ({ ...t, color: TRACK_COLORS[i % TRACK_COLORS.length] })),
     [files],
   )
   const allBbox = useMemo(() => unionBbox(files.map((f) => gpxBbox(f.data))), [files])
@@ -165,6 +184,7 @@ export function TrailMap({
       m.addLayer({ id: 'trip-area', type: 'line', source: 'trip-area', paint: { 'line-color': '#14231b', 'line-width': 2, 'line-dasharray': [3, 2] } })
       m.addLayer({ id: 'track-casing', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 6.5, 'line-opacity': 0.9 } }, TRACKS_BELOW)
       m.addLayer({ id: 'track-line', type: 'line', source: 'tracks', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': 3.5 } }, TRACKS_BELOW)
+      addTrackLabelLayers(m)
       m.addLayer({ id: 'waypoint', type: 'circle', source: 'waypoints', paint: { 'circle-radius': 6, 'circle-color': '#f2b01e', 'circle-stroke-color': '#14231b', 'circle-stroke-width': 2 } })
       m.addLayer({
         id: 'waypoint-name',
@@ -306,10 +326,11 @@ export function TrailMap({
       type: 'FeatureCollection',
       features: shown.map((t) => ({
         type: 'Feature',
-        properties: { key: t.key, color: t.color },
+        properties: { key: t.key, color: t.color, label: t.label },
         geometry: { type: 'MultiLineString', coordinates: t.track.lines.map((l) => l.map(([lon, lat]) => [lon, lat])) },
       })),
     })
+    ;(m.getSource('track-tags') as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: trackTagFeatures(files.filter((f) => f.data.tracks.some((_, i) => !hidden.includes(`${f.id}:${i}`)))) })
     ;(m.getSource('waypoints') as maplibregl.GeoJSONSource).setData({
       type: 'FeatureCollection',
       features: showWaypoints
@@ -369,14 +390,13 @@ export function TrailMap({
     setBusy(true)
     setFileNote(null)
     try {
-      const name = file.name.replace(/\.gpx$/i, '')
-      const data = parseGpx(await file.text(), name)
-      const what = `${data.tracks.length} ${data.tracks.length === 1 ? 'track' : 'tracks'} and ${data.waypoints.length} ${data.waypoints.length === 1 ? 'waypoint' : 'waypoints'}`
+      const name = trackFileTitle(file.name) || 'Tracks'
+      const data = await readTrackFile(file)
       if (forEveryone) {
-        const result = await share(name, data)
-        if (!result.ok) throw new Error(result.error)
-        setFileNote({ ok: true, text: `Shared ${name} with everyone: ${what}.` })
+        // Not shared yet: first it needs its year and place (see the form in the Tracks panel).
+        setPending({ name, data })
       } else {
+        const what = `${data.tracks.length} ${data.tracks.length === 1 ? 'track' : 'tracks'} and ${data.waypoints.length} ${data.waypoints.length === 1 ? 'waypoint' : 'waypoints'}`
         const saved = await saveLocalFile(name, data)
         setLocalFiles((cur) => [...cur, saved])
         setFileNote({ ok: true, text: `Added ${name}: ${what}. It is kept on this device only.` })
@@ -388,6 +408,32 @@ export function TrailMap({
     } finally {
       setBusy(false)
     }
+  }
+
+  async function sharePending(label: TrackLabel) {
+    if (!pending) return
+    setBusy(true)
+    setFileNote(null)
+    try {
+      const result = await share(pending.name, pending.data, label)
+      if (!result.ok) throw new Error(result.error)
+      const n = pending.data.tracks.length
+      setFileNote({ ok: true, text: `Shared ${pending.name} with everyone as ${trackLabel(label)}: ${n} ${n === 1 ? 'track' : 'tracks'}.` })
+      setPending(null)
+    } catch (err) {
+      setFileNote({ ok: false, text: err instanceof Error && err.message ? err.message : 'That file could not be shared.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveLabel(file: MapFile, label: TrackLabel) {
+    setBusy(true)
+    setFileNote(null)
+    const result = await relabel(file.id, label)
+    setBusy(false)
+    if (!result.ok) return setFileNote({ ok: false, text: result.error })
+    setEditing(null)
   }
 
   async function removeFile(file: MapFile) {
@@ -408,7 +454,10 @@ export function TrailMap({
       return next
     })
 
-  const tripBox = useMemo(() => (allBbox ? padBbox(allBbox, BUFFER_MILES) : null), [allBbox])
+  // The area to save for the trail: this year's tracks when there are any, otherwise every track on the map.
+  const thisYear = useMemo(() => (tripYear ? unionBbox(files.filter((f) => f.year === tripYear).map((f) => gpxBbox(f.data))) : null), [files, tripYear])
+  const tripBox = useMemo(() => (thisYear ? padBbox(thisYear, BUFFER_MILES) : allBbox ? padBbox(allBbox, BUFFER_MILES) : null), [thisYear, allBbox])
+  const tracksLabel = thisYear ? `Chuckfest ${tripYear}'s tracks, with room around them` : 'Every track on the map, with room around them'
   const tripAreaBox = tripArea?.current?.bbox
   useEffect(() => {
     const m = map.current
@@ -522,20 +571,38 @@ export function TrailMap({
             </div>
           ) : panel === 'tracks' ? (
             <div className="space-y-4">
-              {!files.length && <p className="text-sm text-muted">No tracks yet. {canShare ? 'Share a GPX file with everyone, or open one just for yourself.' : 'An admin can share the trip’s GPX file; you can also open one of your own.'}</p>}
+              {!files.length && <p className="text-sm text-muted">No tracks yet. {canShare ? 'Share a track file with everyone, or open one just for yourself.' : 'An admin can share a track file; you can also open one of your own.'}</p>}
               {files.map((file) => (
                 <div key={file.id}>
                   <div className="flex items-center justify-between gap-2">
-                    <p className="min-w-0 truncate text-sm font-semibold">
-                      {file.name}
-                      <span className="font-normal text-muted"> · {file.local ? 'on this device only' : 'shared with everyone'}</span>
-                    </p>
+                    <div className="min-w-0">
+                      {!file.local &&
+                        (trackLabel(file) ? (
+                          <p className="truncate text-[15px] font-semibold text-bark">{trackLabel(file)}</p>
+                        ) : (
+                          <p className="text-sm font-semibold text-ember">Year and place not set</p>
+                        ))}
+                      <p className="truncate text-sm font-semibold">
+                        {file.name}
+                        <span className="font-normal text-muted"> · {file.local ? 'on this device only' : 'shared with everyone'}</span>
+                      </p>
+                      {!file.local && canShare && editing !== file.id && (
+                        <button type="button" onClick={() => setEditing(file.id)} className="text-xs font-semibold text-lake underline">
+                          {trackLabel(file) ? 'Change year or place' : 'Add the year and place'}
+                        </button>
+                      )}
+                    </div>
                     {(file.local || canShare) && (
                       <button type="button" onClick={() => removeFile(file)} aria-label={`Remove ${file.name}`} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-paper hover:text-ember">
                         <Trash2 size={16} />
                       </button>
                     )}
                   </div>
+                  {editing === file.id && (
+                    <div className="mt-2">
+                      <TrackLabelForm years={years} initial={file} title={`Which Chuckfest is ${file.name} from?`} saveLabel="Save" busy={busy} onSave={(label) => saveLabel(file, label)} onCancel={() => setEditing(null)} />
+                    </div>
+                  )}
                   <ul className="mt-1 space-y-1">
                     {tracks
                       .filter((t) => t.fileId === file.id)
@@ -569,18 +636,35 @@ export function TrailMap({
                 </label>
               )}
               {tracks.length > 0 && <p className="text-xs text-muted">Select a track to zoom to it. Difficulty is the Shenandoah score, adjusted for the track&apos;s highest point.</p>}
-              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                <label className={cn(buttonish, busy && 'pointer-events-none opacity-50')}>
-                  Open a GPX file
-                  <input type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" className="sr-only" onChange={(e) => readFile(e, false)} />
-                </label>
-                {canShare && (
-                  <label className={cn(buttonish, 'border-pine bg-pine text-card', busy && 'pointer-events-none opacity-50')}>
-                    Share a GPX file with everyone
-                    <input type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" className="sr-only" onChange={(e) => readFile(e, true)} />
-                  </label>
-                )}
-              </div>
+              {pending ? (
+                <div className="border-t border-line pt-3">
+                  <TrackLabelForm
+                    years={years}
+                    initial={{ year: null, location: null }}
+                    title={`Which Chuckfest is ${pending.name} from?`}
+                    saveLabel="Share with everyone"
+                    busy={busy}
+                    onSave={sharePending}
+                    onCancel={() => setPending(null)}
+                  />
+                </div>
+              ) : (
+                <div className="border-t border-line pt-3">
+                  <div className="flex flex-wrap gap-2">
+                    <label className={cn(buttonish, busy && 'pointer-events-none opacity-50')}>
+                      Open a track file
+                      <input type="file" accept={TRACK_FILE_ACCEPT} className="sr-only" onChange={(e) => readFile(e, false)} />
+                    </label>
+                    {canShare && (
+                      <label className={cn(buttonish, 'border-pine bg-pine text-card', busy && 'pointer-events-none opacity-50')}>
+                        Share a track file with everyone
+                        <input type="file" accept={TRACK_FILE_ACCEPT} className="sr-only" onChange={(e) => readFile(e, true)} />
+                      </label>
+                    )}
+                  </div>
+                  <p className="mt-2 text-xs text-muted">{TRACK_FILE_KINDS}, from any app or watch: Garmin, AllTrails, Gaia GPS, CalTopo, Strava, Google Earth.</p>
+                </div>
+              )}
               {fileNote && (
                 <p role={fileNote.ok ? 'status' : 'alert'} className={cn('text-sm', fileNote.ok ? 'text-pine' : 'text-ember')}>
                   {fileNote.text}
@@ -588,7 +672,7 @@ export function TrailMap({
               )}
             </div>
           ) : (
-            <OfflinePanel tripArea={tripArea} tripBox={tripBox} tripLabel={tripLabel} viewBox={() => {
+            <OfflinePanel tripArea={tripArea} tripBox={tripBox} tracksLabel={tracksLabel} tripLabel={tripLabel} viewBox={() => {
               const b = map.current?.getBounds()
               return b ? ([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] as Bbox) : null
             }} onShow={fit} online={online} />
@@ -608,6 +692,7 @@ const buttonish = 'inline-flex h-10 cursor-pointer items-center rounded-lg borde
 function OfflinePanel({
   tripArea,
   tripBox,
+  tracksLabel,
   tripLabel,
   viewBox,
   onShow,
@@ -615,6 +700,8 @@ function OfflinePanel({
 }: {
   tripArea: TripAreaTools | null
   tripBox: Bbox | null
+  /** What `tripBox` covers, in words. */
+  tracksLabel: string
   tripLabel: string
   viewBox: () => Bbox | null
   onShow: (box: Bbox) => void
@@ -682,7 +769,7 @@ function OfflinePanel({
 
   return (
     <div className="space-y-4">
-      {tripArea && <TripAreaAdmin tools={tripArea} tracksBox={tripBox} viewBox={viewBox} tripLabel={tripLabel} onShow={onShow} />}
+      {tripArea && <TripAreaAdmin tools={tripArea} tracksBox={tripBox} tracksLabel={tracksLabel} viewBox={viewBox} tripLabel={tripLabel} onShow={onShow} />}
       <p className="text-sm text-muted">Save a map area on this phone before you lose signal. The trip&apos;s tracks are saved with it, and your location works without signal. The fire, snow and boundary layers need a connection.</p>
 
       {regions.length > 0 && (
@@ -744,7 +831,7 @@ function OfflinePanel({
               <input type="radio" name="area" checked={area === 'trip'} disabled={!tripBox} onChange={() => setArea('trip')} className="mt-0.5 h-5 w-5 shrink-0 accent-pine" />
               <span>
                 <span className="font-semibold text-ink">Around the trip&apos;s tracks</span>
-                <span className="block text-muted">{tripBox ? `Every track on the map, plus ${BUFFER_MILES} miles on each side.` : 'Available once there are tracks on the map.'}</span>
+                <span className="block text-muted">{tripBox ? `${tracksLabel} (${BUFFER_MILES} miles on each side).` : 'Available once there are tracks on the map.'}</span>
               </span>
             </label>
             <label className="flex items-start gap-2.5 text-sm">
