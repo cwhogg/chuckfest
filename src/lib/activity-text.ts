@@ -47,6 +47,8 @@ export function describeAction(action: string, details: Details, names: { member
       return `Cleared their date answers (${Number(details.count) || 0}), to answer again`
     case 'sites.vote':
       return details.voted === false ? `Took back their vote for ${site ?? 'a site'}` : `Voted for ${site ?? 'a site'}`
+    case 'sites.downvote':
+      return details.removed ? `Took back their vote against ${site ?? 'a site'}` : `Voted against ${site ?? 'a site'}: "${str(details.note)}"`
     case 'trip.attendance':
       return `Said ${GOING[str(details.status)] ?? str(details.status)}`
     case 'trip.stage':
@@ -149,4 +151,4 @@ export function describeAction(action: string, details: Details, names: { member
 }
 
 /** Activity that is a member using the app, as opposed to an admin changing the setup. */
-export const MEMBER_ACTIONS = ['auth.sign_in', 'email.open', 'dates.answer', 'sites.vote', 'trip.attendance']
+export const MEMBER_ACTIONS = ['auth.sign_in', 'email.open', 'dates.answer', 'sites.vote', 'sites.downvote', 'trip.attendance']

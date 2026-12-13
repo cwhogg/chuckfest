@@ -27,6 +27,10 @@ export type SiteRow = {
   votes: number
   voters: string[]
   mine: boolean
+  /** Votes against the site, each with the reason given. */
+  against: { name: string; note: string }[]
+  /** This member's own reason for voting against it, or null. */
+  myAgainst: string | null
   highlight?: 'chosen' | 'backup'
 }
 
@@ -42,7 +46,8 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
     const filtered = q ? rows.filter((r) => `${r.name} ${r.area ?? ''} ${r.region ?? ''}`.toLowerCase().includes(q)) : rows
     const by: Record<Sort, (a: SiteRow, b: SiteRow) => number> = {
       score: (a, b) => (b.totalScore ?? 0) - (a.totalScore ?? 0),
-      votes: (a, b) => b.votes - a.votes || (b.totalScore ?? 0) - (a.totalScore ?? 0),
+      // Votes for, less votes against.
+      votes: (a, b) => b.votes - b.against.length - (a.votes - a.against.length) || (b.totalScore ?? 0) - (a.totalScore ?? 0),
       distance: (a, b) => (a.distanceMiles ?? 99) - (b.distanceMiles ?? 99),
       difficulty: (a, b) => (a.difficulty?.score ?? 9999) - (b.difficulty?.score ?? 9999),
       name: (a, b) => a.name.localeCompare(b.name),
@@ -92,7 +97,7 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <ul className={cn('space-y-2', view === 'map' && 'hidden lg:block')}>
           {shown.map((r) => (
             <li key={r.id} className={cn('flex gap-3 rounded-xl border bg-card p-3', r.highlight ? 'border-gold' : 'border-line')}>
@@ -105,14 +110,23 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
                 )}
               </Link>
               <div className="min-w-0 flex-1">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 basis-full sm:flex-1 sm:basis-0">
                     <Link href={`/sites/${r.id}`} className="font-semibold text-ink hover:underline">
                       {r.name}
                     </Link>
                     <p className="truncate text-xs text-muted">{r.area ?? r.region}</p>
                   </div>
-                  <VoteButton siteId={r.id} voted={r.mine} count={r.votes} canVoteMore={canVoteMore} locked={votingLocked} />
+                  <VoteButton
+                    siteId={r.id}
+                    siteName={r.name}
+                    voted={r.mine}
+                    count={r.votes}
+                    against={r.myAgainst}
+                    againstCount={r.against.length}
+                    canVoteMore={canVoteMore}
+                    locked={votingLocked}
+                  />
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
                   {r.highlight === 'chosen' && <Badge tone="gold">Chosen</Badge>}
@@ -124,6 +138,11 @@ export function SitesBrowser({ rows, canVoteMore, votingLocked }: { rows: SiteRo
                 </div>
                 {r.rankingNotes && <p className="mt-1 line-clamp-2 text-sm text-muted">{r.rankingNotes}</p>}
                 {r.voters.length > 0 && <p className="mt-1 text-xs text-muted">Votes: {r.voters.join(', ')}</p>}
+                {r.against.length > 0 && (
+                  <p className="mt-1 text-xs text-ember">
+                    Against: {r.against.map((v) => `${v.name.split(' ')[0]} (${v.note})`).join(', ')}
+                  </p>
+                )}
               </div>
             </li>
           ))}

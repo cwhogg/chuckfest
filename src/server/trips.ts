@@ -12,6 +12,7 @@ import {
   pastTrips,
   settings,
   sites,
+  siteDownvotes,
   siteVotes,
   tripBackupSites,
   tripYears,
@@ -320,7 +321,46 @@ export async function voteForSite(memberId: string, tripId: string, siteId: stri
     .from(siteVotes)
     .where(and(eq(siteVotes.tripYearId, tripId), eq(siteVotes.memberId, memberId)))
   if (count >= trip.max) throw new Error(`You've used all ${trip.max} votes. Remove one to vote for this site.`)
-  await db.insert(siteVotes).values({ tripYearId: tripId, memberId, siteId }).onConflictDoNothing()
+  // A vote for a site replaces the member's vote against it.
+  await db.transaction(async (tx) => {
+    await tx.insert(siteVotes).values({ tripYearId: tripId, memberId, siteId }).onConflictDoNothing()
+    await tx.delete(siteDownvotes).where(and(eq(siteDownvotes.tripYearId, tripId), eq(siteDownvotes.memberId, memberId), eq(siteDownvotes.siteId, siteId)))
+  })
+}
+
+export const DOWNVOTE_NOTE_MAX = 200
+
+/**
+ * Vote against a site, saying why. Replaces the member's vote for it, if they had one, and
+ * does not use up any of their votes. Voting against again replaces the reason.
+ */
+export async function downvoteSite(memberId: string, tripId: string, siteId: string, note: string) {
+  const reason = note.replace(/\s+/g, ' ').trim()
+  if (!reason) throw new Error('Say why you are voting against this site.')
+  if (reason.length > DOWNVOTE_NOTE_MAX) throw new Error(`Keep the reason under ${DOWNVOTE_NOTE_MAX} characters.`)
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(siteDownvotes)
+      .values({ tripYearId: tripId, memberId, siteId, note: reason })
+      .onConflictDoUpdate({ target: [siteDownvotes.tripYearId, siteDownvotes.memberId, siteDownvotes.siteId], set: { note: reason } })
+    await tx.delete(siteVotes).where(and(eq(siteVotes.tripYearId, tripId), eq(siteVotes.memberId, memberId), eq(siteVotes.siteId, siteId)))
+  })
+  return reason
+}
+
+export async function removeDownvote(memberId: string, tripId: string, siteId: string) {
+  await db
+    .delete(siteDownvotes)
+    .where(and(eq(siteDownvotes.tripYearId, tripId), eq(siteDownvotes.memberId, memberId), eq(siteDownvotes.siteId, siteId)))
+}
+
+export async function getDownvotes(tripId: string) {
+  return db
+    .select({ siteId: siteDownvotes.siteId, memberId: siteDownvotes.memberId, name: members.name, note: siteDownvotes.note })
+    .from(siteDownvotes)
+    .innerJoin(members, eq(members.id, siteDownvotes.memberId))
+    .where(eq(siteDownvotes.tripYearId, tripId))
+    .orderBy(siteDownvotes.createdAt)
 }
 
 export async function removeVote(memberId: string, tripId: string, siteId: string) {

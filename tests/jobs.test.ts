@@ -15,8 +15,8 @@ vi.mock('@/server/notify', () => ({
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { notifications } from '@/db/schema'
-import { describeDelivery, runScheduledJobs, datedButUndecided, sendGoingAsk, sendGoingChase, sendPollInvites, setEmailCopies, silentMembers, wantsEmailCopies } from '@/server/jobs'
-import { goingAsk, goingChase, pollInvite, pollNudge } from '@/emails/messages'
+import { describeDelivery, runScheduledJobs, datedButUndecided, datedMembers, sendGoingAsk, sendGoingChase, sendPollInvites, sendSitesAsk, setEmailCopies, silentMembers, wantsEmailCopies } from '@/server/jobs'
+import { goingAsk, goingChase, sitesAsk, pollInvite, pollNudge } from '@/emails/messages'
 import { addAttempt, syncPermitWindows, getPermitPlan } from '@/server/permits'
 import { setAttendance, chooseSite, createTrip, generateDateOptions, getActiveTrip, getDatePoll, lockDates, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
 
@@ -301,6 +301,54 @@ describe('the chase for people who picked dates but never said if they are going
         "It's three buttons: Yes, Maybe or No. You already did the hard part, so skipping the easy part is a bold choice.",
         "We'd assume nobody rates dates for a trip they plan to miss, but we've met you. One tap and we'll stop asking.",
         "Fine, I'll answer: https://x/y",
+      ].join('\n\n'),
+    )
+  })
+})
+
+describe('the "look at the sites" email', () => {
+  it('goes to everyone who has picked dates, with a link to Sites, and stops once the site is chosen', async () => {
+    const chris = await seedMember(db, { name: 'Chris', role: 'admin', email: 'chris@x.com' })
+    const dee = await seedMember(db, { name: 'Dee', email: 'dee@x.com' })
+    await seedMember(db, { name: 'Quiet', email: 'quiet@x.com' })
+    const gus = await seedMember(db, { name: 'Gus', email: 'gus@x.com' })
+    const site = await seedSite(db, { name: 'Ediza Lake' })
+    const trip = await createTrip(chris.id, 2027)
+    await setStage(chris.id, trip.id, 'dates')
+    await generateDateOptions(chris.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
+    const options = (await getDatePoll(trip.id, chris.id)).options
+    await setDateResponse(chris.id, options[0].id, 'yes')
+    await setDateResponse(dee.id, options[0].id, 'no')
+    await setAttendance(gus.id, trip.id, 'in') // said he is going, but has not picked dates
+    await setEmailCopies(chris.id, true)
+
+    expect((await datedMembers(trip.id)).map((m) => m.name)).toEqual(['Chris', 'Dee'])
+    const summary = await sendSitesAsk()
+    // Chris is a recipient, so he gets the real one and no second copy.
+    expect(summary).toMatchObject({ people: 2, reached: 2, copies: 0 })
+    expect(sent.map((s) => [s.to, s.kind])).toEqual([
+      ['chris@x.com', 'ask_sites'],
+      ['dee@x.com', 'ask_sites'],
+    ])
+    const mail = sent[1]
+    expect(mail.subject).toBe('Chuckfest 2027: Help pick where we go')
+    const link = new URL(mail.text!.split('Look at the sites: ')[1])
+    expect(link.searchParams.get('next')).toBe('/sites')
+    expect(link.searchParams.get('m')).toBe(dee.id)
+
+    sent.length = 0
+    await chooseSite(chris.id, trip.id, site.id)
+    await expect(sendSitesAsk()).rejects.toThrow(/already been chosen/)
+    expect(sent).toEqual([])
+  })
+
+  it('reads as written, with the number of votes each member gets', () => {
+    expect(sitesAsk(2027, 5, 'https://x/y').text).toBe(
+      [
+        'Thanks for picking dates. Next question: where should we go?',
+        'Have a look at the sites and vote for the ones you like. You get up to 5 votes and can change them any time.',
+        'Not keen on a site? You can now vote against it, with a note saying why. And if a great spot is missing, use "Suggest a hike" at the top of the Sites page to add it.',
+        'Look at the sites: https://x/y',
       ].join('\n\n'),
     )
   })
