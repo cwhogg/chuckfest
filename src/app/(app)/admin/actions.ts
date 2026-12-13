@@ -29,7 +29,7 @@ import {
   updateTripSettings,
 } from '@/server/trips'
 import { checkBlackout, daysInRange, parseBlackouts } from '@/lib/blackouts'
-import { sendPollInvites, deliver, describeDelivery, linkFor, setEmailCopies, summarize } from '@/server/jobs'
+import { sendGoingAsk, sendPollInvites, deliver, describeDelivery, linkFor, setEmailCopies, summarize } from '@/server/jobs'
 import { decisionLocked, type PollKind } from '@/emails/messages'
 import { listMembers } from '@/server/members'
 import { refreshPermitWindows } from '@/server/permits'
@@ -290,6 +290,17 @@ export async function invite(kind: PollKind, onlyMissing: boolean) {
     await adminOrThrow()
     const summary = await sendPollInvites(kind, { onlyMissing })
     if (!summary.people) return 'Nobody to send to: everyone has answered.'
+    return describeDelivery(summary)
+  })
+}
+
+/** Ask everyone who has entered nothing for this trip to say whether they're going. */
+export async function askIfGoing() {
+  return attempt(async () => {
+    await adminOrThrow()
+    const summary = await sendGoingAsk()
+    all()
+    if (!summary.people) return 'Nobody to send to: everyone has entered something.'
     return describeDelivery(summary)
   })
 }

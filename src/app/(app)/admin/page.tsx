@@ -6,8 +6,8 @@ import { Button, Card, Field, inputClass, cn } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { ActionForm } from '@/components/action-form'
 import { sendingProblems } from '@/server/health'
-import { wantsEmailCopies } from '@/server/jobs'
-import { announce, changeStage, changeStageFromForm, copyMeOnEmails, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
+import { silentMembers, wantsEmailCopies } from '@/server/jobs'
+import { announce, askIfGoing, changeStage, changeStageFromForm, copyMeOnEmails, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
 
 export const metadata = { title: 'Admin' }
 
@@ -61,6 +61,8 @@ export default async function AdminTripPage() {
   }
 
   const current = TRIP_STAGES.indexOf(trip.stage)
+  // While dates are being picked: who has entered nothing at all, and so would get the "are you going?" email.
+  const silent = trip.stage === 'dates' ? await silentMembers(trip.id) : null
   const guide = STAGE_GUIDE[trip.stage]
   const nextStage = TRIP_STAGES[current + 1] as (typeof TRIP_STAGES)[number] | undefined
   return (
@@ -220,6 +222,28 @@ export default async function AdminTripPage() {
               </div>
             </div>
           ))}
+          {silent && (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0 max-w-xl">
+                <p className="font-semibold">Are you going?</p>
+                <p className="text-sm text-muted">
+                  {silent.length
+                    ? `A short email asking for Yes, Maybe or No. It goes to the ${silent.length} who ${silent.length === 1 ? 'has' : 'have'} entered nothing yet: ${silent.map((m) => m.name).join(', ')}.`
+                    : 'A short email asking for Yes, Maybe or No. Everyone has entered something, so there is nobody to send it to.'}
+                </p>
+              </div>
+              <ActionButton
+                action={askIfGoing}
+                requireCurrent
+                size="sm"
+                variant="secondary"
+                disabled={!silent.length}
+                confirm={`Email ${silent.length} ${silent.length === 1 ? 'person' : 'people'} "Please tell us if you are going!"?`}
+              >
+                Ask if they&apos;re going
+              </ActionButton>
+            </div>
+          )}
         </div>
       </Card>
 

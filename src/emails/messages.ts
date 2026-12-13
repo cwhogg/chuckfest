@@ -78,6 +78,24 @@ export function pollInvite(kind: PollKind, year: number, deadline: string | null
   )
 }
 
+/**
+ * A short ask for members who have entered nothing at all for this year's trip: just say whether
+ * you're going. The button signs them in and opens Home, where "Are you going?" is the first thing.
+ */
+export function goingAsk(year: number, datePollDeadline: string | null, url: string): Message {
+  const closes = datePollDeadline ? ` The date poll closes ${day(datePollDeadline)}.` : ''
+  return build(
+    `Chuckfest ${year}: Please tell us if you are going!`,
+    [
+      `We're picking dates for Chuckfest ${year} and we haven't heard from you yet.`,
+      'One tap is all we need to start: Yes, Maybe or No. "Maybe" is a perfectly good answer!',
+      `If you have 30 more seconds, mark a date that works or does not work for you too.${closes}`,
+    ],
+    { label: "Tell us if you're going", url },
+    `we haven't heard from you about ${year}. Are you going? Yes, Maybe or No. One tap:`,
+  )
+}
+
 export function pollNudge(kind: PollKind, year: number, deadline: string, url: string): Message {
   const c = POLL_COPY[kind]
   const by = day(deadline)

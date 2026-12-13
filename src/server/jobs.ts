@@ -6,6 +6,7 @@ import { addDays, alarmLabel, pacificInstant, permitAlarms } from '@/lib/permits
 import {
   adminCopy,
   emergencyTripPlan,
+  goingAsk,
   lotteryReminder,
   permitAlarm,
   pollInvite,
@@ -140,16 +141,54 @@ export async function sendPollInvites(kind: PollKind, opts: { onlyMissing?: bool
     const msg = pollInvite(kind, trip.year, deadline, linkFor(m, kind === 'dates' ? '/hello' : POLL_PATH[kind]), { replacesEarlier: alreadySent.has(m.id) })
     results.push(await deliver(m, msg, `invite_${kind}`, `invite:${kind}:${trip.id}:${m.id}:${stamp}`))
   }
-  // Admins who asked for copies get the same email, unless they are among the recipients already.
+  const copies = await sendCopies(targets, `invite_${kind}`, `invite:${kind}:${trip.id}`, stamp, (admin) =>
+    pollInvite(kind, trip.year, deadline, linkFor(admin, kind === 'dates' ? '/hello' : POLL_PATH[kind]), { replacesEarlier: targets.some((t) => alreadySent.has(t.id)) }),
+  )
+  return { ...summarize(results), copies }
+}
+
+/**
+ * Admins who asked for copies get the same email, built with their own sign-in link, unless
+ * they are among the recipients already. Returns how many copies went out.
+ */
+async function sendCopies(targets: Member[], kind: string, key: string, stamp: string, messageFor: (admin: Member) => Message): Promise<number> {
+  if (!targets.length) return 0
   let copies = 0
-  if (targets.length) {
-    for (const admin of await copyAdmins(targets)) {
-      const same = pollInvite(kind, trip.year, deadline, linkFor(admin, kind === 'dates' ? '/hello' : POLL_PATH[kind]), { replacesEarlier: targets.some((t) => alreadySent.has(t.id)) })
-      const copy = adminCopy(same, `Admin copy. This email was just sent to ${targets.length} ${targets.length === 1 ? 'member' : 'members'}: ${nameList(targets)}. The button in this copy is your own sign-in link.`)
-      const sent = await sendEmail({ kind: `copy_invite_${kind}`, dedupeKey: `copy:invite:${kind}:${trip.id}:${admin.id}:${stamp}`, memberId: admin.id, to: admin.email, subject: copy.subject, html: copy.html, text: copy.text })
-      if (sent.status === 'sent') copies++
-    }
+  for (const admin of await copyAdmins(targets)) {
+    const copy = adminCopy(messageFor(admin), `Admin copy. This email was just sent to ${targets.length} ${targets.length === 1 ? 'member' : 'members'}: ${nameList(targets)}. The button in this copy is your own sign-in link.`)
+    const sent = await sendEmail({ kind: `copy_${kind}`, dedupeKey: `copy:${key}:${admin.id}:${stamp}`, memberId: admin.id, to: admin.email, subject: copy.subject, html: copy.html, text: copy.text })
+    if (sent.status === 'sent') copies++
   }
+  return copies
+}
+
+/**
+ * Active members who have entered nothing for this trip: no answer on any date and no answer
+ * to "Are you going?". Worked out when called, so someone who answers a minute before the
+ * email goes out is left alone.
+ */
+export async function silentMembers(tripId: string): Promise<Member[]> {
+  const everyone = await activeMembers()
+  const opts = await db.select({ id: dateOptions.id }).from(dateOptions).where(eq(dateOptions.tripYearId, tripId))
+  const dated = opts.length
+    ? await db.selectDistinct({ m: dateResponses.memberId }).from(dateResponses).where(inArray(dateResponses.dateOptionId, opts.map((o) => o.id)))
+    : []
+  const going = await db.select({ m: attendance.memberId }).from(attendance).where(eq(attendance.tripYearId, tripId))
+  const heardFrom = new Set([...dated, ...going].map((r) => r.m))
+  return everyone.filter((m) => !heardFrom.has(m.id)).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Admin action: ask everyone who has entered nothing to say whether they're going. */
+export async function sendGoingAsk(): Promise<DeliverySummary> {
+  const trip = await getActiveTrip()
+  if (!trip) throw new Error('No active trip')
+  const targets = await silentMembers(trip.id)
+  const stamp = new Date().toISOString().slice(0, 16) // allow a re-send later, block double clicks
+  const results: SendResult[][] = []
+  for (const m of targets) {
+    results.push(await deliver(m, goingAsk(trip.year, trip.datePollDeadline, linkFor(m, '/')), 'ask_going', `ask:going:${trip.id}:${m.id}:${stamp}`))
+  }
+  const copies = await sendCopies(targets, 'ask_going', `ask:going:${trip.id}`, stamp, (admin) => goingAsk(trip.year, trip.datePollDeadline, linkFor(admin, '/')))
   return { ...summarize(results), copies }
 }
 
