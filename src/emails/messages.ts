@@ -102,7 +102,7 @@ export function goingAsk(year: number, datePollDeadline: string | null, url: str
  */
 export function goingChase(year: number, url: string): Message {
   return build(
-    `Chuckfest ${year}: Nice dates. Are you actually coming?`,
+    `Chuckfest ${year}: you picked dates, but are you coming?`,
     [
       "You told us which dates work for you. Thank you. Then you left without answering the bigger question: are you going?",
       "It's three buttons: Yes, Maybe or No. You already did the hard part, so skipping the easy part is a bold choice.",

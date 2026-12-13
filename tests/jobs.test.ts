@@ -281,7 +281,7 @@ describe('the chase for people who picked dates but never said if they are going
       ['chris@x.com', 'copy_chase_going'],
     ])
     const mail = sent[0]
-    expect(mail.subject).toBe('Chuckfest 2027: Nice dates. Are you actually coming?')
+    expect(mail.subject).toBe('Chuckfest 2027: you picked dates, but are you coming?')
     expect(mail.html).toContain(">Fine, I&#39;ll answer</a>")
     const link = new URL(mail.text!.split("Fine, I'll answer: ")[1])
     expect(link.searchParams.get('next')).toBe('/')
