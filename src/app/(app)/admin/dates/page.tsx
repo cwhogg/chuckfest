@@ -22,6 +22,8 @@ export default async function AdminDatesPage() {
   const yearly = blackouts.filter((b) => b.yearly)
   const onCalendar = [...thisYear, ...inYear(yearly, trip.year - 1), ...inYear(yearly, trip.year + 1)]
   const answered = poll.memberCount - poll.missing.length
+  // Members who have answered nothing are named once, above the list, not again under every date.
+  const silent = new Set(poll.missing.map((m) => m.name))
 
   return (
     <div className="grid gap-5 lg:grid-cols-2">
@@ -99,6 +101,11 @@ export default async function AdminDatesPage() {
             ? `${poll.options.length} options are in the poll; ${answered} of ${poll.memberCount} members have answered at least one.`
             : 'No options yet. Generate a set, or add them one at a time.'}
         </p>
+        {poll.options.length > 0 && poll.missing.length > 0 && (
+          <p className="mt-1 text-sm text-muted">
+            <span className="font-semibold text-ink">No answers at all yet:</span> {poll.missing.map((m) => m.name).join(', ')}.
+          </p>
+        )}
         {poll.options.length > 0 && (
           <>
             <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
@@ -106,8 +113,8 @@ export default async function AdminDatesPage() {
                 const answers = o.yes + o.maybe + o.no
                 const ruledOut = thisYear.filter((b) => b.blocking && overlaps(o, b))
                 return (
-                  <li key={o.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5 text-sm">
-                    <span>
+                  <li key={o.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                    <span className="min-w-0 flex-1 basis-64">
                       <span className="font-semibold">{rangeLabel(o)}</span>
                       <span className="text-muted">
                         {' '}
@@ -116,6 +123,24 @@ export default async function AdminDatesPage() {
                       <span className="block text-xs text-muted">
                         {answers ? `${o.yes} yes · ${o.maybe} maybe · ${o.no} no` : 'No answers yet'}
                       </span>
+                      {answers > 0 && (
+                        <span className="mt-1 block space-y-0.5 text-[13px]">
+                          {(
+                            [
+                              ['Yes', o.yesNames, 'text-pine'],
+                              ['Maybe', o.maybeNames, 'text-bark'],
+                              ['No', o.noNames, 'text-ember'],
+                              ['No answer for this one', o.waitingNames.filter((n) => !silent.has(n)), 'text-muted'],
+                            ] as const
+                          )
+                            .filter(([, names]) => names.length > 0)
+                            .map(([label, names, colour]) => (
+                              <span key={label} className="block">
+                                <span className={`font-semibold ${colour}`}>{label}:</span> {names.join(', ')}
+                              </span>
+                            ))}
+                        </span>
+                      )}
                       {ruledOut.length > 0 && (
                         <span className="mt-0.5 block text-xs font-semibold text-ember">
                           Touches a blackout: {ruledOut.map((b) => `${rangeLabel(b)}${b.note ? ` (${b.note})` : ''}`).join('; ')}

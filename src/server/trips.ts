@@ -259,7 +259,7 @@ export async function getDatePoll(tripId: string, memberId: string) {
 
   const rows = options.map((o) => {
     const rs = responses.filter((r) => r.dateOptionId === o.id)
-    const names = (s: DateResponse) => rs.filter((r) => r.status === s).map((r) => active.find((m) => m.id === r.memberId)?.name ?? '?')
+    const names = (s: DateResponse) => rs.filter((r) => r.status === s).map((r) => active.find((m) => m.id === r.memberId)?.name ?? '?').sort((a, b) => a.localeCompare(b))
     return {
       ...o,
       yes: rs.filter((r) => r.status === 'yes').length,
@@ -268,6 +268,8 @@ export async function getDatePoll(tripId: string, memberId: string) {
       yesNames: names('yes'),
       maybeNames: names('maybe'),
       noNames: names('no'),
+      // Active members with no answer for this window.
+      waitingNames: active.filter((m) => !rs.some((r) => r.memberId === m.id)).map((m) => m.name),
       mine: rs.find((r) => r.memberId === memberId)?.status ?? null,
       myNote: rs.find((r) => r.memberId === memberId)?.note ?? null,
       // What people said about their answer, by name.
@@ -284,6 +286,28 @@ export async function getDatePoll(tripId: string, memberId: string) {
     missing: active.filter((m) => !responded.has(m.id)),
     memberCount: active.length,
   }
+}
+
+// --- Tentative dates ----------------------------------------------------------
+// The window the admins have told everyone is the likely one, while the poll is still open.
+const TENTATIVE_KEY = 'trip.tentativeDates'
+
+/** The date option announced as tentative for this trip, or null. Gone once that option is removed. */
+export async function getTentativeDates(tripId: string) {
+  const [row] = await db.select().from(settings).where(eq(settings.key, TENTATIVE_KEY))
+  const set = row?.value as { tripId?: string; optionId?: string } | undefined
+  if (set?.tripId !== tripId || !set.optionId) return null
+  const [option] = await db.select().from(dateOptions).where(and(eq(dateOptions.id, set.optionId), eq(dateOptions.tripYearId, tripId)))
+  return option ?? null
+}
+
+export async function setTentativeDates(actorId: string, tripId: string, dateOptionId: string) {
+  const [option] = await db.select().from(dateOptions).where(and(eq(dateOptions.id, dateOptionId), eq(dateOptions.tripYearId, tripId)))
+  if (!option) throw new Error('Unknown date option')
+  const value = { tripId, optionId: option.id }
+  await db.insert(settings).values({ key: TENTATIVE_KEY, value }).onConflictDoUpdate({ target: settings.key, set: { value } })
+  await audit(actorId, 'dates.tentative', { tripId, startDate: option.startDate, endDate: option.endDate })
+  return option
 }
 
 export async function lockDates(actorId: string, tripId: string, dateOptionId: string | null, manual?: { startDate: string; endDate: string }) {

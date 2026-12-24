@@ -29,7 +29,7 @@ import {
   updateTripSettings,
 } from '@/server/trips'
 import { checkBlackout, daysInRange, parseBlackouts } from '@/lib/blackouts'
-import { sendGoingAsk, sendGoingChase, sendPollInvites, sendSitesAsk, deliver, describeDelivery, linkFor, setEmailCopies, summarize } from '@/server/jobs'
+import { sendGoingAsk, sendGoingChase, sendPollInvites, sendSitesAsk, sendSitesKickoff, sendTentativeDates, deliver, describeDelivery, linkFor, setEmailCopies, summarize } from '@/server/jobs'
 import { decisionLocked, type PollKind } from '@/emails/messages'
 import { listMembers } from '@/server/members'
 import { refreshPermitWindows } from '@/server/permits'
@@ -323,6 +323,26 @@ export async function askAboutSites() {
     const summary = await sendSitesAsk()
     all()
     if (!summary.people) return 'Nobody to send to: nobody has picked dates yet.'
+    return describeDelivery(summary)
+  })
+}
+
+/** Tell everyone which window is the tentative one, and that this is the last chance to vote. */
+export async function announceTentativeDates(dateOptionId: string) {
+  return attempt(async () => {
+    const admin = await adminOrThrow()
+    const summary = await sendTentativeDates(admin.id, dateOptionId)
+    all()
+    return describeDelivery(summary)
+  })
+}
+
+/** Tell everyone that site selection is open. */
+export async function kickOffSites() {
+  return attempt(async () => {
+    await adminOrThrow()
+    const summary = await sendSitesKickoff()
+    all()
     return describeDelivery(summary)
   })
 }

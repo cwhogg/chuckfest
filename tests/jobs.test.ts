@@ -15,10 +15,10 @@ vi.mock('@/server/notify', () => ({
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { notifications } from '@/db/schema'
-import { describeDelivery, runScheduledJobs, datedButUndecided, datedMembers, sendGoingAsk, sendGoingChase, sendPollInvites, sendSitesAsk, setEmailCopies, silentMembers, wantsEmailCopies } from '@/server/jobs'
-import { goingAsk, goingChase, sitesAsk, pollInvite, pollNudge } from '@/emails/messages'
+import { describeDelivery, runScheduledJobs, datedButUndecided, datedMembers, sendGoingAsk, sendGoingChase, sendPollInvites, sendSitesAsk, sendSitesKickoff, sendTentativeDates, setEmailCopies, silentMembers, wantsEmailCopies } from '@/server/jobs'
+import { goingAsk, goingChase, longRange, sitesAsk, sitesKickoff, tentativeDates, pollInvite, pollNudge } from '@/emails/messages'
 import { addAttempt, syncPermitWindows, getPermitPlan } from '@/server/permits'
-import { setAttendance, chooseSite, createTrip, generateDateOptions, getActiveTrip, getDatePoll, lockDates, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
+import { setAttendance, chooseSite, createTrip, generateDateOptions, getActiveTrip, getDatePoll, getTentativeDates, lockDates, removeDateOption, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
 
 let db: Db
 beforeEach(async () => {
@@ -351,5 +351,150 @@ describe('the "look at the sites" email', () => {
         'Look at the sites: https://x/y',
       ].join('\n\n'),
     )
+  })
+})
+
+describe('the "tentative dates, last chance to vote" email', () => {
+  async function poll() {
+    const chris = await seedMember(db, { name: 'Chris', role: 'admin', email: 'chris@x.com' })
+    const dee = await seedMember(db, { name: 'Dee', email: 'dee@x.com' })
+    const gus = await seedMember(db, { name: 'Gus', email: 'gus@x.com' })
+    const quiet = await seedMember(db, { name: 'Quiet', email: 'quiet@x.com' })
+    await seedMember(db, { name: 'Left', email: 'left@x.com', isActive: false })
+    const trip = await createTrip(chris.id, 2027)
+    await setStage(chris.id, trip.id, 'dates')
+    await updateTripSettings(chris.id, trip.id, { datePollDeadline: '2026-12-31' })
+    await generateDateOptions(chris.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
+    const options = (await getDatePoll(trip.id, chris.id)).options
+    const june16 = options.find((o) => o.startDate === '2027-06-16')!
+    await setDateResponse(chris.id, june16.id, 'yes')
+    await setDateResponse(dee.id, june16.id, 'no')
+    await setDateResponse(gus.id, june16.id, 'maybe')
+    await setDateResponse(quiet.id, options[0].id, 'yes') // answered another window, not this one
+    return { chris, dee, gus, quiet, trip, options, june16 }
+  }
+
+  it('goes to every active member, and tells each what they answered for those dates', async () => {
+    const { chris, dee, trip, june16 } = await poll()
+    const summary = await sendTentativeDates(chris.id, june16.id, new Date('2026-12-24T20:00:00Z'))
+    expect(summary).toMatchObject({ people: 4, reached: 4, copies: 0 })
+    expect(sent.map((s) => [s.to, s.kind])).toEqual([
+      ['chris@x.com', 'tentative_dates'],
+      ['dee@x.com', 'tentative_dates'],
+      ['gus@x.com', 'tentative_dates'],
+      ['quiet@x.com', 'tentative_dates'],
+    ])
+    for (const mail of sent) {
+      expect(mail.subject).toBe('Chuckfest 2027: Tentative dates are June 16–20. Last chance to vote!')
+      expect(mail.text).toContain('The tentative dates for Chuckfest 2027 are Wednesday, June 16 to Sunday, June 20.')
+      expect(mail.text).toContain('This is the last chance to vote. The date poll closes Thu Dec 31, and then we lock the dates.')
+    }
+    const said = (to: string) => sent.find((s) => s.to === to)!.text!
+    expect(said('chris@x.com')).toContain('You said Yes to these dates')
+    expect(said('dee@x.com')).toContain("You said these dates don't work for you")
+    expect(said('gus@x.com')).toContain('You said Maybe to these dates')
+    expect(said('quiet@x.com')).toContain("You haven't answered for these dates yet")
+    // Nobody else's answer or name is in anyone's email.
+    for (const mail of sent) for (const name of ['Chris', 'Dee', 'Gus', 'Quiet']) expect(mail.text).not.toContain(name)
+
+    const link = new URL(said('dee@x.com').split('Vote on the dates: ')[1])
+    expect(link.searchParams.get('next')).toBe('/dates')
+    expect(link.searchParams.get('m')).toBe(dee.id)
+    // The window is remembered, so the Dates page can mark it.
+    expect((await getTentativeDates(trip.id))?.id).toBe(june16.id)
+  })
+
+  it('leaves out a deadline that has passed, forgets a window that is removed, and stops once dates are locked', async () => {
+    const { chris, trip, options, june16 } = await poll()
+    await sendTentativeDates(chris.id, june16.id, new Date('2027-01-02T20:00:00Z'))
+    expect(sent[0].text).toContain('This is the last chance to vote. After this we lock the dates.')
+    expect(sent[0].text).not.toContain('Dec 31')
+
+    await expect(sendTentativeDates(chris.id, 'no-such-option')).rejects.toThrow(/Unknown date option/)
+    await removeDateOption(chris.id, trip.id, june16.id)
+    expect(await getTentativeDates(trip.id)).toBeNull()
+
+    sent.length = 0
+    await lockDates(chris.id, trip.id, options[0].id)
+    await expect(sendTentativeDates(chris.id, options[0].id)).rejects.toThrow(/already locked/)
+    expect(sent).toEqual([])
+  })
+
+  it('reads as written', () => {
+    const mail = tentativeDates({ year: 2027, dates: { startDate: '2027-06-16', endDate: '2027-06-20' }, deadline: '2026-12-31', mine: null, url: 'https://x/y?next=/dates' })
+    expect(mail.text).toBe(
+      [
+        'The tentative dates for Chuckfest 2027 are Wednesday, June 16 to Sunday, June 20.',
+        'This is the last chance to vote. The date poll closes Thu Dec 31, and then we lock the dates.',
+        "You haven't answered for these dates yet. It takes one tap: Yes, Maybe or No.",
+        'Vote on the dates: https://x/y?next=/dates',
+      ].join('\n\n'),
+    )
+    expect(mail.push).toEqual({ title: 'Tentative dates: June 16–20', body: 'Last chance to vote: the date poll closes Thu Dec 31.', path: '/dates' })
+    expect(longRange({ startDate: '2027-06-30', endDate: '2027-07-04' })).toBe('June 30 – July 4')
+  })
+})
+
+describe('the site selection kickoff email', () => {
+  it('goes to every active member with the tentative dates, a link to Sites, and stops once the site is chosen', async () => {
+    const chris = await seedMember(db, { name: 'Chris', role: 'admin', email: 'chris@x.com' })
+    const dee = await seedMember(db, { name: 'Dee', email: 'dee@x.com' })
+    await seedMember(db, { name: 'Left', email: 'left@x.com', isActive: false })
+    const trip = await createTrip(chris.id, 2027)
+    await setStage(chris.id, trip.id, 'dates')
+    await expect(sendSitesKickoff()).rejects.toThrow(/no sites/)
+    const site = await seedSite(db, { name: 'Ediza Lake' })
+    await seedSite(db, { name: 'Young Lakes' })
+    await seedSite(db, { name: 'Gone Lake', status: 'archived' })
+    await generateDateOptions(chris.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
+    const june16 = (await getDatePoll(trip.id, chris.id)).options.find((o) => o.startDate === '2027-06-16')!
+
+    // Before any dates are announced, the email says nothing about dates.
+    await sendSitesKickoff()
+    expect(sent[0].text).toContain('Site selection for Chuckfest 2027 is open.\n\n')
+
+    sent.length = 0
+    await sendTentativeDates(chris.id, june16.id)
+    sent.length = 0
+    await updateTripSettings(chris.id, trip.id, { sitePollDeadline: '2027-01-14' })
+    const summary = await sendSitesKickoff(new Date('2026-12-26T20:00:00Z'))
+    expect(summary).toMatchObject({ people: 2, reached: 2, copies: 0 })
+    expect(sent.map((s) => [s.to, s.kind])).toEqual([
+      ['chris@x.com', 'kickoff_sites'],
+      ['dee@x.com', 'kickoff_sites'],
+    ])
+    const mail = sent[1]
+    expect(mail.subject).toBe('Chuckfest 2027: Time to pick where we go')
+    expect(mail.text).toContain('Site selection for Chuckfest 2027 is open. The tentative dates are June 16–20.')
+    expect(mail.text).toContain('There are 2 sites on the list')
+    expect(mail.text).toContain('You get up to 5 votes and can change them until voting closes on Thu Jan 14.')
+    const link = new URL(mail.text!.split('Vote on sites: ')[1])
+    expect(link.searchParams.get('next')).toBe('/sites')
+    expect(link.searchParams.get('m')).toBe(dee.id)
+
+    // Locked dates replace the tentative ones.
+    sent.length = 0
+    await lockDates(chris.id, trip.id, june16.id)
+    await sendSitesKickoff()
+    expect(sent[0].text).toContain('Site selection for Chuckfest 2027 is open. The dates are June 16–20.')
+
+    sent.length = 0
+    await chooseSite(chris.id, trip.id, site.id)
+    await expect(sendSitesKickoff()).rejects.toThrow(/already been chosen/)
+    expect(sent).toEqual([])
+  })
+
+  it('reads as written', () => {
+    const mail = sitesKickoff({ year: 2027, siteCount: 38, maxVotes: 5, deadline: null, dates: { startDate: '2027-06-16', endDate: '2027-06-20', tentative: true }, url: 'https://x/y?next=/sites' })
+    expect(mail.text).toBe(
+      [
+        'Site selection for Chuckfest 2027 is open. The tentative dates are June 16–20.',
+        "There are 38 sites on the list, each scored on the group's 100-point system: scenery, experience, access and permit odds. Vote for the ones you'd most like to go to. You get up to 5 votes and can change them until voting closes.",
+        'The votes rank the sites. We go for the one at the top, and the next ones down are the backups.',
+        'Don\'t want a site? Vote against it, with a note saying why. Know a great spot that\'s missing? Use "Suggest a hike" at the top of the Sites page.',
+        'Vote on sites: https://x/y?next=/sites',
+      ].join('\n\n'),
+    )
+    expect(mail.push).toEqual({ title: 'Chuckfest 2027: Time to pick where we go', body: 'Site selection is open. Vote for up to 5 of the 38 sites.', path: '/sites' })
   })
 })

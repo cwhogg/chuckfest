@@ -32,6 +32,13 @@ export function track(kind: TrackedEvent['kind'], label?: string, path?: string)
   timer ??= setTimeout(flush, 1500)
 }
 
+/**
+ * Browser notices that arrive as errors but mean nothing went wrong. "ResizeObserver loop…" is
+ * the browser saying a map or panel was still settling its size when it drew the screen; it
+ * finishes on the next frame. Recording it made a working page look broken in Activity.
+ */
+export const harmlessNotice = (message: string) => /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/i.test(message.trim())
+
 /** A message the page showed because something did not work: "Not saved", "Admins only", and so on. */
 export const reportProblem = (message: string) => track('problem', message)
 
