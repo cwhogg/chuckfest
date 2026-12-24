@@ -1,6 +1,6 @@
 import { requireAdmin } from '@/server/session'
 import { TRIP_STAGES } from '@/db/schema'
-import { getActiveTrip } from '@/server/trips'
+import { getActiveTrip, getDatePoll, getTentativeDates } from '@/server/trips'
 import { STAGE_GUIDE, STAGE_NAMES } from '@/lib/stage-guide'
 import { Button, Card, Field, inputClass, cn } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
@@ -8,7 +8,10 @@ import { ActionForm } from '@/components/action-form'
 import { sendingProblems } from '@/server/health'
 import { datedButUndecided, datedMembers, silentMembers, wantsEmailCopies } from '@/server/jobs'
 import { pushRoster } from '@/server/push'
-import { announce, askAboutSites, askIfGoing, changeStage, chaseIfGoing, changeStageFromForm, copyMeOnEmails, invite, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
+import { rangeLabel } from '@/lib/dates'
+import { longRange } from '@/emails/messages'
+import { announce, askAboutSites, askIfGoing, changeStage, chaseIfGoing, changeStageFromForm, copyMeOnEmails, invite, kickOffSites, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
+import { TentativeDatesSender } from './tentative-dates-sender'
 
 export const metadata = { title: 'Admin' }
 
@@ -70,6 +73,8 @@ export default async function AdminTripPage() {
   const dated = !trip.siteId && (trip.stage === 'dates' || trip.stage === 'site') ? await datedMembers(trip.id) : null
   // Who also gets each message as a notification on their phone.
   const withPush = await pushRoster()
+  // While the dates are open: the windows in the poll, and the one already announced as tentative, if any.
+  const [poll, tentative] = trip.startDate ? [null, null] : await Promise.all([getDatePoll(trip.id, admin.id), getTentativeDates(trip.id)])
   const guide = STAGE_GUIDE[trip.stage]
   const nextStage = TRIP_STAGES[current + 1] as (typeof TRIP_STAGES)[number] | undefined
   return (
@@ -218,7 +223,7 @@ export default async function AdminTripPage() {
           {(
             [
               ['dates', 'Date poll', null, 'Invite everyone to the date poll?'],
-              ['sites', 'Site vote', null, 'Invite everyone to the site vote?'],
+              ['sites', 'Site selection', '"Invite everyone" kicks it off: how voting works, how the votes rank the sites, voting against a site and suggesting a hike. Opens the Sites page.', 'Email everyone "Time to pick where we go"?'],
               ['attendance', 'Final headcount', 'For later, once the dates and site are set: asks people to confirm whether they are in. Opens the Trip page.', 'Email everyone asking for the final headcount?'],
             ] as const
           ).map(([kind, label, note, confirm]) => (
@@ -228,7 +233,7 @@ export default async function AdminTripPage() {
                 {note && <p className="text-sm text-muted">{note}</p>}
               </div>
               <div className="flex flex-wrap gap-2">
-                <ActionButton action={invite.bind(null, kind, false)} requireCurrent size="sm" confirm={confirm}>
+                <ActionButton action={kind === 'sites' ? kickOffSites : invite.bind(null, kind, false)} requireCurrent size="sm" confirm={confirm}>
                   Invite everyone
                 </ActionButton>
                 <ActionButton action={invite.bind(null, kind, true)} requireCurrent size="sm" variant="secondary">
@@ -237,6 +242,24 @@ export default async function AdminTripPage() {
               </div>
             </div>
           ))}
+          {poll && poll.options.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0 max-w-xl">
+                <p className="font-semibold">Tentative dates: last chance to vote</p>
+                <p className="text-sm text-muted">
+                  Tells everyone which dates are the likely ones and that this is the last chance to vote
+                  {trip.datePollDeadline ? '' : ' (set "Date poll closes" above and the email names the day)'}. Each person&apos;s email says what they answered
+                  for those dates. Opens the Dates page, where those dates are then marked &ldquo;Tentative&rdquo;.
+                  {tentative ? ` Already sent for ${rangeLabel(tentative)}.` : ''}
+                </p>
+              </div>
+              <TentativeDatesSender
+                options={poll.options.map((o) => ({ id: o.id, label: `${rangeLabel(o)} (${o.yes} yes, ${o.maybe} maybe, ${o.no} no)`, dates: longRange(o) }))}
+                announced={tentative?.id ?? null}
+                people={poll.memberCount}
+              />
+            </div>
+          )}
           {silent && (
             <div className="flex flex-wrap items-center justify-between gap-2 py-2">
               <div className="min-w-0 max-w-xl">

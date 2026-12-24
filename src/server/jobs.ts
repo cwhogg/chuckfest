@@ -9,6 +9,8 @@ import {
   goingAsk,
   goingChase,
   sitesAsk,
+  sitesKickoff,
+  tentativeDates,
   lotteryReminder,
   permitAlarm,
   pollInvite,
@@ -21,7 +23,8 @@ import { MAX_ATTEMPTS, sendEmail, sendSms, type SendResult } from './notify'
 import { emailLinkPath } from './links'
 import { sendPush } from './push'
 import { alarmRecipients, upcomingWindows } from './permits'
-import { getActiveTrip } from './trips'
+import { getActiveTrip, getTentativeDates, setTentativeDates } from './trips'
+import { listSites } from './sites'
 import { siteOrigin } from '@/lib/site-url'
 
 type Member = typeof members.$inferSelect
@@ -203,12 +206,12 @@ export async function datedMembers(tripId: string): Promise<Member[]> {
 }
 
 /** Send one email to each of a group, each with their own sign-in link to `next` (Home unless given), plus copies for admins who asked. */
-async function sendToGroup(tripId: string, targets: Member[], kind: string, messageFor: (link: string) => Message, next = '/'): Promise<DeliverySummary> {
+async function sendToGroup(tripId: string, targets: Member[], kind: string, messageFor: (link: string, member: Member) => Message, next = '/'): Promise<DeliverySummary> {
   const stamp = new Date().toISOString().slice(0, 16) // allow a re-send later, block double clicks
   const key = `${kind}:${tripId}`
   const results: SendResult[][] = []
-  for (const m of targets) results.push(await deliver(m, messageFor(linkFor(m, next)), kind, `${key}:${m.id}:${stamp}`))
-  const copies = await sendCopies(targets, kind, key, stamp, (admin) => messageFor(linkFor(admin, next)))
+  for (const m of targets) results.push(await deliver(m, messageFor(linkFor(m, next), m), kind, `${key}:${m.id}:${stamp}`))
+  const copies = await sendCopies(targets, kind, key, stamp, (admin) => messageFor(linkFor(admin, next), admin))
   return { ...summarize(results), copies }
 }
 
@@ -232,6 +235,55 @@ export async function sendSitesAsk(): Promise<DeliverySummary> {
   if (!trip) throw new Error('No active trip')
   if (trip.siteId) throw new Error('The site has already been chosen, so voting is closed.')
   return sendToGroup(trip.id, await datedMembers(trip.id), 'ask_sites', (link) => sitesAsk(trip.year, trip.maxSiteVotes, link), '/sites')
+}
+
+/** Today's date in California, as YYYY-MM-DD: deadlines are days there. */
+const todayPacific = (now: Date) => now.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
+
+/**
+ * Admin action: tell everyone which window is the tentative one and that this is the last chance
+ * to vote. Each member's email says what they answered for that window. The window is remembered,
+ * so the Dates page can mark it and the site kickoff can name it.
+ */
+export async function sendTentativeDates(actorId: string, dateOptionId: string, now = new Date()): Promise<DeliverySummary> {
+  const trip = await getActiveTrip()
+  if (!trip) throw new Error('No active trip')
+  if (trip.startDate) throw new Error('The dates are already locked, so there is nothing left to vote on.')
+  const option = await setTentativeDates(actorId, trip.id, dateOptionId)
+  const answers = await db.select({ memberId: dateResponses.memberId, status: dateResponses.status }).from(dateResponses).where(eq(dateResponses.dateOptionId, option.id))
+  const mine = new Map(answers.map((a) => [a.memberId, a.status]))
+  // A deadline that has already passed is left out, so the email never names a day that is gone.
+  const deadline = trip.datePollDeadline && trip.datePollDeadline >= todayPacific(now) ? trip.datePollDeadline : null
+  return sendToGroup(
+    trip.id,
+    (await activeMembers()).sort(byName),
+    'tentative_dates',
+    (link, m) => tentativeDates({ year: trip.year, dates: option, deadline, mine: mine.get(m.id) ?? null, url: link }),
+    '/dates',
+  )
+}
+
+/** Admin action: tell everyone that site selection is open and how the voting works. */
+export async function sendSitesKickoff(now = new Date()): Promise<DeliverySummary> {
+  const trip = await getActiveTrip()
+  if (!trip) throw new Error('No active trip')
+  if (trip.siteId) throw new Error('The site has already been chosen, so voting is closed.')
+  const [siteList, tentative] = await Promise.all([listSites(), getTentativeDates(trip.id)])
+  if (!siteList.length) throw new Error('There are no sites to vote on yet.')
+  const dates =
+    trip.startDate && trip.endDate
+      ? { startDate: trip.startDate, endDate: trip.endDate, tentative: false }
+      : tentative
+        ? { startDate: tentative.startDate, endDate: tentative.endDate, tentative: true }
+        : null
+  const deadline = trip.sitePollDeadline && trip.sitePollDeadline >= todayPacific(now) ? trip.sitePollDeadline : null
+  return sendToGroup(
+    trip.id,
+    (await activeMembers()).sort(byName),
+    'kickoff_sites',
+    (link) => sitesKickoff({ year: trip.year, siteCount: siteList.length, maxVotes: trip.maxSiteVotes, deadline, dates, url: link }),
+    '/sites',
+  )
 }
 
 const HOUR = 3_600_000

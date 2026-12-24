@@ -133,6 +133,8 @@ export function describeAction(action: string, details: Details, names: { member
       return `Added the date option ${range(details)}`
     case 'dates.remove_option':
       return `Removed the date option ${range(details)}${num(details.answers) ? `, with ${plural(num(details.answers), 'answer')}` : ''}`
+    case 'dates.tentative':
+      return `Told everyone the tentative dates are ${range(details)}`
     case 'dates.lock':
       return `Locked the dates ${range(details)}`
     case 'dates.unlock':

@@ -1,6 +1,6 @@
 import { Lock, Trophy } from 'lucide-react'
 import { requireMember } from '@/server/session'
-import { blackoutsFor, getActiveTrip, getDatePoll, getWorldCupFinal } from '@/server/trips'
+import { blackoutsFor, getActiveTrip, getDatePoll, getTentativeDates, getWorldCupFinal } from '@/server/trips'
 import { Badge, Card, Empty, PageHeader } from '@/components/ui'
 import { ActionButton } from '@/components/action-button'
 import { overlaps, rangeLabel, shortDate } from '@/lib/dates'
@@ -16,7 +16,7 @@ export default async function DatesPage() {
   const trip = await getActiveTrip()
   if (!trip) return <Empty>No trip is being planned yet.</Empty>
 
-  const [poll, thisYear, worldCupFinal] = await Promise.all([getDatePoll(trip.id, member.id), blackoutsFor(trip.year), getWorldCupFinal(trip.year)])
+  const [poll, thisYear, worldCupFinal, tentative] = await Promise.all([getDatePoll(trip.id, member.id), blackoutsFor(trip.year), getWorldCupFinal(trip.year), getTentativeDates(trip.id)])
   const locked = trip.startDate && trip.endDate ? { startDate: trip.startDate, endDate: trip.endDate } : null
   const isAdmin = member.role === 'admin'
   const top = poll.ranked.filter((r) => r.yes + r.maybe > 0).slice(0, 3)
@@ -93,7 +93,10 @@ export default async function DatesPage() {
                 <li key={o.id}>
                   <Card className="p-3 sm:p-4">
                     <div className="mb-2 flex items-baseline justify-between gap-2">
-                      <p className="font-semibold text-ink">{rangeLabel(o)}</p>
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-semibold text-ink">
+                        {rangeLabel(o)}
+                        {!locked && tentative?.id === o.id && <Badge tone="gold">Tentative</Badge>}
+                      </p>
                       <p className="text-xs text-muted">
                         <span className="font-semibold text-pine">{o.yes} yes</span> · {o.maybe} maybe · {o.no} no
                       </p>

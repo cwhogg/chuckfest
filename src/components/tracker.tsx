@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
-import { PRESSABLE, flush, labelOf, track } from '@/lib/track'
+import { PRESSABLE, flush, harmlessNotice, labelOf, track } from '@/lib/track'
 
 /**
  * Records page views, presses and errors for the signed-in member (see src/lib/track.ts).
@@ -21,7 +21,9 @@ export function Tracker() {
       const target = e.target instanceof Element ? e.target.closest(PRESSABLE) : null
       if (target) track('click', labelOf(target))
     }
-    const onError = (e: ErrorEvent) => track('error', e.message || 'Script error')
+    const onError = (e: ErrorEvent) => {
+      if (!harmlessNotice(e.message ?? '')) track('error', e.message || 'Script error')
+    }
     const onRejection = (e: PromiseRejectionEvent) => track('error', e.reason instanceof Error ? e.reason.message : String(e.reason ?? 'Unhandled rejection'))
     const onHide = () => {
       if (document.hidden) flush()

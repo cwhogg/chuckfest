@@ -142,6 +142,84 @@ export function sitesAsk(year: number, maxVotes: number, url: string): Message {
   )
 }
 
+const utcDay = (iso: string) => new Date(`${iso}T12:00:00Z`)
+const longDate = (iso: string, opts: Intl.DateTimeFormatOptions) => utcDay(iso).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts })
+
+/** "June 16–20" or "June 30 – July 4": a trip window with the month written out, for a headline. */
+export function longRange({ startDate, endDate }: { startDate: string; endDate: string }): string {
+  const [from, to] = [longDate(startDate, { month: 'long', day: 'numeric' }), longDate(endDate, { month: 'long', day: 'numeric' })]
+  if (startDate === endDate) return from
+  return startDate.slice(0, 7) === endDate.slice(0, 7) ? `${from}–${Number(endDate.slice(8))}` : `${from} – ${to}`
+}
+
+/** What a member answered for one window, as a line addressed to them. No answer is the one that needs doing. */
+const MY_ANSWER = {
+  yes: "You said Yes to these dates, so you're set. If that has changed, change your answer now.",
+  maybe: 'You said Maybe to these dates. If you can make that a Yes or a No, now is the time.',
+  no: "You said these dates don't work for you. If that has changed, change your answer now.",
+  none: "You haven't answered for these dates yet. It takes one tap: Yes, Maybe or No.",
+} as const
+
+/**
+ * To everyone, near the end of the date poll: the window the admins are leaning towards, and that
+ * this is the last chance to vote. Each member's copy says what they answered for that window.
+ * `deadline` is the day the poll closes, or null when there is none (or it has passed).
+ */
+export function tentativeDates(opts: {
+  year: number
+  dates: { startDate: string; endDate: string }
+  deadline: string | null
+  mine: 'yes' | 'maybe' | 'no' | null
+  url: string
+}): Message {
+  const range = longRange(opts.dates)
+  const weekdays = { weekday: 'long', month: 'long', day: 'numeric' } as const
+  const closes = opts.deadline ? `The date poll closes ${day(opts.deadline)}, and then we lock the dates.` : 'After this we lock the dates.'
+  const message = build(
+    `Tentative dates: ${range}`,
+    [
+      `The tentative dates for Chuckfest ${opts.year} are ${longDate(opts.dates.startDate, weekdays)} to ${longDate(opts.dates.endDate, weekdays)}.`,
+      `This is the last chance to vote. ${closes}`,
+      MY_ANSWER[opts.mine ?? 'none'],
+    ],
+    { label: 'Vote on the dates', url: opts.url },
+    `tentative dates for Chuckfest ${opts.year} are ${range}. Last chance to vote${opts.deadline ? `: the poll closes ${day(opts.deadline)}` : ''}. One tap:`,
+  )
+  return {
+    ...message,
+    subject: `Chuckfest ${opts.year}: Tentative dates are ${range}. Last chance to vote!`,
+    push: { ...message.push!, body: opts.deadline ? `Last chance to vote: the date poll closes ${day(opts.deadline)}.` : 'Last chance to vote before we lock the dates.' },
+  }
+}
+
+/**
+ * To everyone: site selection is open. Says how voting works and that the votes rank the sites.
+ * `dates` are the trip's dates if they are locked, or the tentative ones if those have been announced.
+ */
+export function sitesKickoff(opts: {
+  year: number
+  siteCount: number
+  maxVotes: number
+  deadline: string | null
+  dates: { startDate: string; endDate: string; tentative: boolean } | null
+  url: string
+}): Message {
+  const dates = opts.dates ? ` The ${opts.dates.tentative ? 'tentative dates' : 'dates'} are ${longRange(opts.dates)}.` : ''
+  const votes = `${opts.maxVotes} ${opts.maxVotes === 1 ? 'vote' : 'votes'}`
+  const message = build(
+    `Chuckfest ${opts.year}: Time to pick where we go`,
+    [
+      `Site selection for Chuckfest ${opts.year} is open.${dates}`,
+      `There are ${opts.siteCount} sites on the list, each scored on the group's 100-point system: scenery, experience, access and permit odds. Vote for the ones you'd most like to go to. You get up to ${votes} and can change them until voting closes${opts.deadline ? ` on ${day(opts.deadline)}` : ''}.`,
+      'The votes rank the sites. We go for the one at the top, and the next ones down are the backups.',
+      `Don't want a site? Vote against it, with a note saying why. Know a great spot that's missing? Use "Suggest a hike" at the top of the Sites page.`,
+    ],
+    { label: 'Vote on sites', url: opts.url },
+    `time to pick where we go for ${opts.year}. Vote for up to ${opts.maxVotes} sites${opts.deadline ? ` by ${day(opts.deadline)}` : ''}. One tap:`,
+  )
+  return { ...message, push: { ...message.push!, body: `Site selection is open. Vote for up to ${opts.maxVotes} of the ${opts.siteCount} sites.` } }
+}
+
 export function pollNudge(kind: PollKind, year: number, deadline: string, url: string): Message {
   const c = POLL_COPY[kind]
   const by = day(deadline)
