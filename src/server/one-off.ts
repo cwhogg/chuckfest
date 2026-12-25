@@ -43,12 +43,20 @@ export async function createOneOff(memberId: string, draft: { subject?: string; 
   return id
 }
 
-/** Keep what has been written so far. A sent email cannot be changed. */
+/**
+ * Keep what has been written so far. A sent email cannot be changed. Returns the text as it is
+ * now stored, which is tidied (spare spaces and blank lines removed) and so may differ from what was typed.
+ */
 export async function saveOneOff(id: string, draft: { subject: string; body: string; path: string }) {
   const current = await load(id)
   if (current.sentAt) throw new Error('That email has already been sent, so it cannot be changed.')
-  const path = draft.path in ONE_OFF_BUTTONS ? (draft.path as OneOffEmail['path']) : current.path
-  await store(id, { ...current, subject: draft.subject.replace(/\s+/g, ' ').trim(), body: paragraphsOf(draft.body).join('\n\n'), path })
+  const kept = {
+    subject: draft.subject.replace(/\s+/g, ' ').trim(),
+    body: paragraphsOf(draft.body).join('\n\n'),
+    path: draft.path in ONE_OFF_BUTTONS ? (draft.path as OneOffEmail['path']) : current.path,
+  }
+  await store(id, { ...current, ...kept })
+  return kept
 }
 
 export async function deleteOneOff(id: string) {

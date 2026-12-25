@@ -43,12 +43,14 @@ export async function startOneOffEmail(formData: FormData) {
   })
 }
 
-export async function saveOneOffEmail(id: string, draft: Draft) {
+/**
+ * Keep what has been typed so far, called by the page itself a moment after typing stops. It
+ * does not redraw the page, so the cursor and anything typed meanwhile are left alone.
+ */
+export async function autosaveOneOffEmail(id: string, draft: Draft) {
   return attempt(async () => {
     await adminOrThrow()
-    await saveOneOff(id, draft)
-    revalidatePath('/admin/messages')
-    return 'Saved. Not sent.'
+    return saveOneOff(id, draft)
   })
 }
 
