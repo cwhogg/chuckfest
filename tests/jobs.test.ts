@@ -15,8 +15,8 @@ vi.mock('@/server/notify', () => ({
 import { freshDb, seedMember, seedSite } from './db'
 import type { Db } from '@/db'
 import { notifications } from '@/db/schema'
-import { describeDelivery, runScheduledJobs, datedButUndecided, datedMembers, sendFirmNoAsk, sendGoingAsk, sendGoingChase, sendPollInvites, sendSitesAsk, sendSitesKickoff, sendTentativeDates, setEmailCopies, silentMembers, wantsEmailCopies } from '@/server/jobs'
-import { firmNoAsk, goingAsk, goingChase, longRange, sitesAsk, sitesKickoff, tentativeDates, pollInvite, pollNudge } from '@/emails/messages'
+import { describeDelivery, previewSitesKickoff, previewTentativeDates, runScheduledJobs, datedButUndecided, datedMembers, sendGoingAsk, sendGoingChase, sendPollInvites, sendSitesAsk, sendSitesKickoff, sendTentativeDates, setEmailCopies, silentMembers, wantsEmailCopies } from '@/server/jobs'
+import { goingAsk, goingChase, longRange, sitesAsk, sitesKickoff, tentativeDates, pollInvite, pollNudge } from '@/emails/messages'
 import { addAttempt, syncPermitWindows, getPermitPlan } from '@/server/permits'
 import { setAttendance, chooseSite, createTrip, generateDateOptions, getActiveTrip, getDatePoll, getTentativeDates, lockDates, removeDateOption, setDateResponse, setStage, updateTripSettings } from '@/server/trips'
 
@@ -499,84 +499,31 @@ describe('the site selection kickoff email', () => {
   })
 })
 
-describe('the "is that No final?" email', () => {
-  async function poll() {
+describe('previews of emails before they are sent', () => {
+  it('show the same email, with no sign-in link, and send and change nothing', async () => {
     const chris = await seedMember(db, { name: 'Chris Admin', role: 'admin', email: 'chris@x.com' })
     const bo = await seedMember(db, { name: 'Bo Early', email: 'bo@x.com' })
-    const di = await seedMember(db, { name: 'Di Late', email: 'di@x.com' })
-    await seedMember(db, { name: 'Quiet One', email: 'quiet@x.com' })
+    await seedSite(db, { name: 'Ediza Lake' })
     const trip = await createTrip(chris.id, 2027)
     await setStage(chris.id, trip.id, 'dates')
-    await generateDateOptions(chris.id, trip.id, { from: '2027-06-01', to: '2027-07-31', startWeekday: 3, nights: 4 })
-    const options = (await getDatePoll(trip.id, chris.id)).options
-    const june = options.find((o) => o.startDate === '2027-06-16')!
-    const july = options.find((o) => o.startDate === '2027-07-21')!
+    await generateDateOptions(chris.id, trip.id, { from: '2027-06-01', to: '2027-06-30', startWeekday: 3, nights: 4 })
+    const june = (await getDatePoll(trip.id, chris.id)).options.find((o) => o.startDate === '2027-06-16')!
     await setDateResponse(chris.id, june.id, 'yes')
-    await setDateResponse(chris.id, july.id, 'yes')
     await setDateResponse(bo.id, june.id, 'no')
-    await setDateResponse(bo.id, july.id, 'yes')
-    await setDateResponse(di.id, june.id, 'yes')
-    await setDateResponse(di.id, july.id, 'no')
-    return { chris, bo, di, trip, june, july }
-  }
 
-  it('goes to that one person, about their week, and says who else is being asked', async () => {
-    const { chris, bo, di, trip, june, july } = await poll()
-    // The poll lists each No with the member's id, which is what the Admin page offers to choose from.
-    const listed = (await getDatePoll(trip.id, chris.id)).options.find((o) => o.id === june.id)!
-    expect(listed.nos.map((m) => m.id)).toEqual([bo.id])
+    const tentative = await previewTentativeDates(chris.id, june.id)
+    expect(tentative.subject).toBe('Chuckfest 2027: Tentative dates are June 16–20. Last chance to vote!')
+    expect(tentative.to).toContain('All 2 members.')
+    expect(tentative.html).toContain('You said Yes to these dates') // the admin's own copy
+    expect(tentative.html).toContain('href="#"')
+    // Looking does not announce the dates.
+    expect(await getTentativeDates(trip.id)).toBeNull()
 
-    const summary = await sendFirmNoAsk({ memberId: bo.id, dateOptionId: june.id }, { memberId: di.id, dateOptionId: july.id })
-    expect(summary).toMatchObject({ people: 1, reached: 1, copies: 0 })
-    expect(sent.map((s) => [s.to, s.kind])).toEqual([['bo@x.com', 'ask_firm_no']])
-    const mail = sent[0]
-    expect(mail.subject).toBe('Chuckfest 2027: Is the week of June 16 absolutely a no for you?')
-    expect(mail.text).toContain('You said No to Wednesday, June 16 to Sunday, June 20.')
-    // Three people have answered the poll, so that is the "core" group; the fourth has not.
-    expect(mail.text).toContain("We ask because it's the week that works best for the rest of the core 3. We're also asking Di whether the week of July 21 could work.")
-    const link = new URL(mail.text!.split('Open my dates: ')[1])
-    expect(link.searchParams.get('next')).toBe('/dates')
-    expect(link.searchParams.get('m')).toBe(bo.id)
+    const kickoff = await previewSitesKickoff()
+    expect(kickoff.subject).toBe('Chuckfest 2027: Time to pick where we go')
+    expect(kickoff.to).toContain('All 2 members. It does not name any dates yet')
 
-    // The mirror image, to the other person.
-    sent.length = 0
-    await sendFirmNoAsk({ memberId: di.id, dateOptionId: july.id }, { memberId: bo.id, dateOptionId: june.id })
-    expect(sent.map((s) => s.to)).toEqual(['di@x.com'])
-    expect(sent[0].subject).toBe('Chuckfest 2027: Is the week of July 21 absolutely a no for you?')
-    expect(sent[0].text).toContain("We're also asking Bo whether the week of June 16 could work.")
-  })
-
-  it('sends nothing when the answer is no longer a No, the pairing makes no sense, or the dates are locked', async () => {
-    const { chris, bo, di, trip, june, july } = await poll()
-    await expect(sendFirmNoAsk({ memberId: di.id, dateOptionId: june.id })).rejects.toThrow(/no longer has a No/)
-    await expect(sendFirmNoAsk({ memberId: bo.id, dateOptionId: june.id }, { memberId: bo.id, dateOptionId: june.id })).rejects.toThrow(/different person/)
-    await expect(sendFirmNoAsk({ memberId: bo.id, dateOptionId: june.id }, { memberId: di.id, dateOptionId: june.id })).rejects.toThrow(/no longer has a No/)
-    await setDateResponse(bo.id, june.id, 'maybe')
-    await expect(sendFirmNoAsk({ memberId: bo.id, dateOptionId: june.id })).rejects.toThrow(/no longer has a No/)
-    await lockDates(chris.id, trip.id, july.id)
-    await expect(sendFirmNoAsk({ memberId: di.id, dateOptionId: july.id })).rejects.toThrow(/already locked/)
+    for (const mail of [tentative, kickoff]) expect(mail.html).not.toContain('/api/auth/')
     expect(sent).toEqual([])
-  })
-
-  it('reads as written', () => {
-    const mail = firmNoAsk({
-      year: 2027,
-      dates: { startDate: '2027-06-16', endDate: '2027-06-20' },
-      core: 7,
-      alsoAsking: { name: 'Di', dates: { startDate: '2027-07-21', endDate: '2027-07-25' } },
-      url: 'https://x/y?next=/dates',
-    })
-    expect(mail.text).toBe(
-      [
-        'Thank you for answering the date poll and putting in your times. We mean it: that is what lets us pick a week at all.',
-        'One question. You said No to Wednesday, June 16 to Sunday, June 20. Is that week absolutely a no, or is there any way you could make it work?',
-        "We ask because it's the week that works best for the rest of the core 7. We're also asking Di whether the week of July 21 could work.",
-        "If it could work, change your answer to Yes or Maybe. If it's a firm no, leave it as No and add a note saying so, so we know you've seen this.",
-        'Open my dates: https://x/y?next=/dates',
-      ].join('\n\n'),
-    )
-    expect(mail.push).toEqual({ title: 'Is the week of June 16 absolutely a no?', body: "It's the week that works best for the rest of the core 7. Any way you could make it work?", path: '/dates' })
-    const alone = firmNoAsk({ year: 2027, dates: { startDate: '2027-06-16', endDate: '2027-06-20' }, core: 7, alsoAsking: null, url: 'https://x/y' })
-    expect(alone.text).toContain("We ask because it's the week that works best for the rest of the core 7.\n\n")
   })
 })

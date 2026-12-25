@@ -6,7 +6,6 @@ import { addDays, alarmLabel, pacificInstant, permitAlarms } from '@/lib/permits
 import {
   adminCopy,
   emergencyTripPlan,
-  firmNoAsk,
   goingAsk,
   goingChase,
   sitesAsk,
@@ -27,7 +26,6 @@ import { alarmRecipients, upcomingWindows } from './permits'
 import { getActiveTrip, getTentativeDates, setTentativeDates } from './trips'
 import { listSites } from './sites'
 import { siteOrigin } from '@/lib/site-url'
-import { shortName } from '@/lib/names'
 
 type Member = typeof members.$inferSelect
 
@@ -208,7 +206,7 @@ export async function datedMembers(tripId: string): Promise<Member[]> {
 }
 
 /** Send one email to each of a group, each with their own sign-in link to `next` (Home unless given), plus copies for admins who asked. */
-async function sendToGroup(tripId: string, targets: Member[], kind: string, messageFor: (link: string, member: Member) => Message, next = '/'): Promise<DeliverySummary> {
+export async function sendToGroup(tripId: string, targets: Member[], kind: string, messageFor: (link: string, member: Member) => Message, next = '/'): Promise<DeliverySummary> {
   const stamp = new Date().toISOString().slice(0, 16) // allow a re-send later, block double clicks
   const key = `${kind}:${tripId}`
   const results: SendResult[][] = []
@@ -243,62 +241,51 @@ export async function sendSitesAsk(): Promise<DeliverySummary> {
 const todayPacific = (now: Date) => now.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' })
 
 /**
+ * What an admin sees before sending: the email exactly as it will arrive, with the button's link
+ * left blank, and a line saying who gets it.
+ */
+export type EmailPreview = { subject: string; html: string; to: string }
+const PREVIEW_LINK = '#'
+const preview = (msg: Message, to: string): EmailPreview => ({ subject: msg.subject, html: msg.html, to })
+
+/** Everything the tentative-dates email needs, checked against the trip as it is now. Sends nothing. */
+async function tentativeDatesPlan(dateOptionId: string, now: Date) {
+  const trip = await getActiveTrip()
+  if (!trip) throw new Error('No active trip')
+  if (trip.startDate) throw new Error('The dates are already locked, so there is nothing left to vote on.')
+  const [option] = await db.select().from(dateOptions).where(and(eq(dateOptions.id, dateOptionId), eq(dateOptions.tripYearId, trip.id)))
+  if (!option) throw new Error('Unknown date option')
+  const answers = await db.select({ memberId: dateResponses.memberId, status: dateResponses.status }).from(dateResponses).where(eq(dateResponses.dateOptionId, option.id))
+  const mine = new Map(answers.map((a) => [a.memberId, a.status]))
+  // A deadline that has already passed is left out, so the email never names a day that is gone.
+  const deadline = trip.datePollDeadline && trip.datePollDeadline >= todayPacific(now) ? trip.datePollDeadline : null
+  const everyone = (await activeMembers()).sort(byName)
+  const messageFor = (link: string, m: Pick<Member, 'id'>) => tentativeDates({ year: trip.year, dates: option, deadline, mine: mine.get(m.id) ?? null, url: link })
+  return { trip, everyone, messageFor }
+}
+
+/**
  * Admin action: tell everyone which window is the tentative one and that this is the last chance
  * to vote. Each member's email says what they answered for that window. The window is remembered,
  * so the Dates page can mark it and the site kickoff can name it.
  */
 export async function sendTentativeDates(actorId: string, dateOptionId: string, now = new Date()): Promise<DeliverySummary> {
-  const trip = await getActiveTrip()
-  if (!trip) throw new Error('No active trip')
-  if (trip.startDate) throw new Error('The dates are already locked, so there is nothing left to vote on.')
-  const option = await setTentativeDates(actorId, trip.id, dateOptionId)
-  const answers = await db.select({ memberId: dateResponses.memberId, status: dateResponses.status }).from(dateResponses).where(eq(dateResponses.dateOptionId, option.id))
-  const mine = new Map(answers.map((a) => [a.memberId, a.status]))
-  // A deadline that has already passed is left out, so the email never names a day that is gone.
-  const deadline = trip.datePollDeadline && trip.datePollDeadline >= todayPacific(now) ? trip.datePollDeadline : null
-  return sendToGroup(
-    trip.id,
-    (await activeMembers()).sort(byName),
-    'tentative_dates',
-    (link, m) => tentativeDates({ year: trip.year, dates: option, deadline, mine: mine.get(m.id) ?? null, url: link }),
-    '/dates',
+  const plan = await tentativeDatesPlan(dateOptionId, now)
+  await setTentativeDates(actorId, plan.trip.id, dateOptionId)
+  return sendToGroup(plan.trip.id, plan.everyone, 'tentative_dates', plan.messageFor, '/dates')
+}
+
+/** The tentative-dates email as the admin looking at it would receive it. Changes nothing. */
+export async function previewTentativeDates(viewerId: string, dateOptionId: string, now = new Date()): Promise<EmailPreview> {
+  const plan = await tentativeDatesPlan(dateOptionId, now)
+  return preview(
+    plan.messageFor(PREVIEW_LINK, { id: viewerId }),
+    `All ${plan.everyone.length} members. The third paragraph is each person's own answer for these dates; this is how yours reads.`,
   )
 }
 
-/** A member's No for one window of a trip, or an error saying why there is nothing to ask about. */
-async function noAnswer(tripId: string, everyone: Member[], memberId: string, dateOptionId: string) {
-  const member = everyone.find((m) => m.id === memberId)
-  if (!member) throw new Error('That member is no longer active.')
-  const [option] = await db.select().from(dateOptions).where(and(eq(dateOptions.id, dateOptionId), eq(dateOptions.tripYearId, tripId)))
-  if (!option) throw new Error('Those dates are no longer in the poll.')
-  const [answer] = await db.select({ status: dateResponses.status }).from(dateResponses).where(and(eq(dateResponses.memberId, memberId), eq(dateResponses.dateOptionId, dateOptionId)))
-  if (answer?.status !== 'no') throw new Error(`Nothing was sent: ${member.name} no longer has a No for those dates. Reload the page.`)
-  return { member, option }
-}
-
-/**
- * Admin action: ask one member whether their No for a window is final, with thanks for answering.
- * `also` is another member's No for a different window that is being asked about too; the email
- * says so. Both are checked against the poll as it is now, so a changed answer stops the send.
- */
-export async function sendFirmNoAsk(ask: { memberId: string; dateOptionId: string }, also: { memberId: string; dateOptionId: string } | null = null): Promise<DeliverySummary> {
-  const trip = await getActiveTrip()
-  if (!trip) throw new Error('No active trip')
-  if (trip.startDate) throw new Error('The dates are already locked.')
-  const everyone = await activeMembers()
-  const { member, option } = await noAnswer(trip.id, everyone, ask.memberId, ask.dateOptionId)
-  if (also && also.memberId === ask.memberId) throw new Error('Choose a different person to mention.')
-  const other = also ? await noAnswer(trip.id, everyone, also.memberId, also.dateOptionId) : null
-  // The "core" group is everyone who has answered the poll: the people the week is being chosen among.
-  const { dated } = await heardFrom(trip.id)
-  const core = everyone.filter((m) => dated.has(m.id)).length
-  const names = everyone.map((m) => m.name)
-  const alsoAsking = other ? { name: shortName(other.member.name, names), dates: other.option } : null
-  return sendToGroup(trip.id, [member], 'ask_firm_no', (link) => firmNoAsk({ year: trip.year, dates: option, core, alsoAsking, url: link }), '/dates')
-}
-
-/** Admin action: tell everyone that site selection is open and how the voting works. */
-export async function sendSitesKickoff(now = new Date()): Promise<DeliverySummary> {
+/** Everything the site kickoff email needs, checked against the trip as it is now. Sends nothing. */
+async function sitesKickoffPlan(now: Date) {
   const trip = await getActiveTrip()
   if (!trip) throw new Error('No active trip')
   if (trip.siteId) throw new Error('The site has already been chosen, so voting is closed.')
@@ -311,13 +298,22 @@ export async function sendSitesKickoff(now = new Date()): Promise<DeliverySummar
         ? { startDate: tentative.startDate, endDate: tentative.endDate, tentative: true }
         : null
   const deadline = trip.sitePollDeadline && trip.sitePollDeadline >= todayPacific(now) ? trip.sitePollDeadline : null
-  return sendToGroup(
-    trip.id,
-    (await activeMembers()).sort(byName),
-    'kickoff_sites',
-    (link) => sitesKickoff({ year: trip.year, siteCount: siteList.length, maxVotes: trip.maxSiteVotes, deadline, dates, url: link }),
-    '/sites',
-  )
+  const everyone = (await activeMembers()).sort(byName)
+  const messageFor = (link: string) => sitesKickoff({ year: trip.year, siteCount: siteList.length, maxVotes: trip.maxSiteVotes, deadline, dates, url: link })
+  return { trip, everyone, dates, messageFor }
+}
+
+/** Admin action: tell everyone that site selection is open and how the voting works. */
+export async function sendSitesKickoff(now = new Date()): Promise<DeliverySummary> {
+  const plan = await sitesKickoffPlan(now)
+  return sendToGroup(plan.trip.id, plan.everyone, 'kickoff_sites', plan.messageFor, '/sites')
+}
+
+/** The site kickoff email as it would go out now. Changes nothing. */
+export async function previewSitesKickoff(now = new Date()): Promise<EmailPreview> {
+  const plan = await sitesKickoffPlan(now)
+  const dates = plan.dates ? '' : ' It does not name any dates yet: it will once the tentative-dates email has gone out, or the dates are locked.'
+  return preview(plan.messageFor(PREVIEW_LINK), `All ${plan.everyone.length} members.${dates}`)
 }
 
 const HOUR = 3_600_000

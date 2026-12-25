@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { ActionButton } from '@/components/action-button'
 import { cn, inputClass } from '@/components/ui'
-import { announceTentativeDates } from './actions'
+import { EmailPreview } from '@/components/email-preview'
+import { announceTentativeDates, showTentativeDatesEmail } from './actions'
 
 /**
  * Choose the tentative window, then email everyone. Nothing is chosen for you unless a window
@@ -31,6 +32,7 @@ export function TentativeDatesSender({
           </option>
         ))}
       </select>
+      <EmailPreview load={() => showTentativeDatesEmail(chosen)} disabled={!option} />
       <ActionButton
         // A new button for each choice, so a half-confirmed send for other dates cannot linger.
         key={chosen}
