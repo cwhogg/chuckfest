@@ -35,7 +35,8 @@ describe('one-off emails', () => {
 
     // Edits are stored without sending anything.
     const draft = { subject: 'Bo: is the week of June 16 absolutely a no?', body: BODY, path: '/dates' }
-    await saveOneOff(id, draft)
+    // Saving returns the text as stored: tidied, which is what a later visit to the page is given.
+    expect(await saveOneOff(id, { ...draft, subject: `  ${draft.subject} ` })).toEqual({ subject: draft.subject, body: (await listOneOffs())[0].body, path: '/dates' })
     const preview = await previewOneOff(id, draft)
     expect(preview).toMatchObject({ subject: draft.subject, to: 'Bo Early only.' })
     expect(preview.html).toContain('Thank you for answering the poll.<br>It helps.')
