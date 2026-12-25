@@ -192,41 +192,19 @@ export function tentativeDates(opts: {
   }
 }
 
-/** "the week of June 16": how people say a trip window out loud. */
-export const weekOf = (window: { startDate: string }) => `the week of ${longDate(window.startDate, { month: 'long', day: 'numeric' })}`
-
 /**
- * To one member who said No to a window most of the others can do: a sincere thank-you for
- * answering, and one question, whether that No is final. `core` is how many members have answered
- * the poll, the group the week is being chosen among. `alsoAsking` names another member being
- * asked the same thing about a different week, so each knows the other has been asked.
+ * A one-off email an admin wrote for one member. The subject is also the heading; the body's
+ * paragraphs are kept as written, with single line breaks kept inside a paragraph.
  */
-export function firmNoAsk(opts: {
-  year: number
-  dates: { startDate: string; endDate: string }
-  core: number
-  alsoAsking: { name: string; dates: { startDate: string; endDate: string } } | null
-  url: string
-}): Message {
-  const week = weekOf(opts.dates)
-  const weekdays = { weekday: 'long', month: 'long', day: 'numeric' } as const
-  const also = opts.alsoAsking ? ` We're also asking ${opts.alsoAsking.name} whether ${weekOf(opts.alsoAsking.dates)} could work.` : ''
-  const question = `Is ${week} absolutely a no for you?`
-  const message = build(
-    `Is ${week} absolutely a no?`,
-    [
-      'Thank you for answering the date poll and putting in your times. We mean it: that is what lets us pick a week at all.',
-      `One question. You said No to ${longDate(opts.dates.startDate, weekdays)} to ${longDate(opts.dates.endDate, weekdays)}. Is that week absolutely a no, or is there any way you could make it work?`,
-      `We ask because it's the week that works best for the rest of the core ${opts.core}.${also}`,
-      "If it could work, change your answer to Yes or Maybe. If it's a firm no, leave it as No and add a note saying so, so we know you've seen this.",
-    ],
-    { label: 'Open my dates', url: opts.url },
-    `${question.charAt(0).toLowerCase()}${question.slice(1)} It's the week that works best for the rest of the core ${opts.core}. One tap:`,
-  )
+export function oneOffEmail(opts: { subject: string; paragraphs: string[]; button: string; url: string }): Message {
+  const html = opts.paragraphs.map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
   return {
-    ...message,
-    subject: `Chuckfest ${opts.year}: ${question}`,
-    push: { ...message.push!, body: `It's the week that works best for the rest of the core ${opts.core}. Any way you could make it work?` },
+    subject: opts.subject,
+    html: emailLayout({ heading: opts.subject, body: html, cta: { label: opts.button, url: opts.url } }),
+    text: `${opts.paragraphs.join('\n\n')}\n\n${opts.button}: ${opts.url}`,
+    sms: `Chuckfest: ${opts.subject} ${opts.url}`,
+    // A greeting on its own line ("Haus,") is skipped, so the notification shows the first real sentence.
+    push: { title: opts.subject, body: (opts.paragraphs.find((p) => p.length > 30) ?? opts.paragraphs[0] ?? '').slice(0, 180), path: landingPath(opts.url) },
   }
 }
 

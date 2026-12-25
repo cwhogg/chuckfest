@@ -7,11 +7,13 @@ import { ActionButton } from '@/components/action-button'
 import { heartbeatStatus } from '@/server/health'
 import { TEST_SENDER } from '@/server/notify'
 import { sendTestToMe } from './actions'
+import { SendToMembers } from './send-cards'
+import { OneOffEmails } from './one-off-card'
 
 export const metadata = { title: 'Admin · Messages' }
 
 export default async function AdminMessagesPage() {
-  await requireAdmin()
+  const admin = await requireAdmin()
   const log = await db
     .select({ n: notifications, name: members.name })
     .from(notifications)
@@ -29,6 +31,8 @@ export default async function AdminMessagesPage() {
 
   return (
     <div className="space-y-5">
+      <OneOffEmails />
+      <SendToMembers adminId={admin.id} />
       <Card>
         <h2 className="text-lg font-semibold">Sending status</h2>
         <ul className="mt-2 space-y-1 text-sm">
