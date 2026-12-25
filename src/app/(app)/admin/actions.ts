@@ -29,7 +29,7 @@ import {
   updateTripSettings,
 } from '@/server/trips'
 import { checkBlackout, daysInRange, parseBlackouts } from '@/lib/blackouts'
-import { sendGoingAsk, sendGoingChase, sendPollInvites, sendSitesAsk, sendSitesKickoff, sendTentativeDates, deliver, describeDelivery, linkFor, setEmailCopies, summarize } from '@/server/jobs'
+import { sendGoingAsk, sendGoingChase, sendPollInvites, sendSitesAsk, sendFirmNoAsk, sendSitesKickoff, sendTentativeDates, deliver, describeDelivery, linkFor, setEmailCopies, summarize } from '@/server/jobs'
 import { decisionLocked, type PollKind } from '@/emails/messages'
 import { listMembers } from '@/server/members'
 import { refreshPermitWindows } from '@/server/permits'
@@ -332,6 +332,24 @@ export async function announceTentativeDates(dateOptionId: string) {
   return attempt(async () => {
     const admin = await adminOrThrow()
     const summary = await sendTentativeDates(admin.id, dateOptionId)
+    all()
+    return describeDelivery(summary)
+  })
+}
+
+/**
+ * Ask one member whether their No for a window is final. Each argument is "memberId:dateOptionId";
+ * `also` is another member's No that is being asked about too, mentioned in the email.
+ */
+export async function askIfNoIsFinal(ask: string, also: string | null) {
+  return attempt(async () => {
+    await adminOrThrow()
+    const parse = (v: string) => {
+      const [memberId, dateOptionId] = v.split(':')
+      if (!memberId || !dateOptionId) throw new Error('Choose who to ask.')
+      return { memberId, dateOptionId }
+    }
+    const summary = await sendFirmNoAsk(parse(ask), also ? parse(also) : null)
     all()
     return describeDelivery(summary)
   })

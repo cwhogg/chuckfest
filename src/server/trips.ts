@@ -268,6 +268,11 @@ export async function getDatePoll(tripId: string, memberId: string) {
       yesNames: names('yes'),
       maybeNames: names('maybe'),
       noNames: names('no'),
+      // Who said No, with their ids: an admin can ask one of them whether that No is final.
+      nos: rs
+        .filter((r) => r.status === 'no')
+        .flatMap((r) => active.filter((m) => m.id === r.memberId))
+        .sort((a, b) => a.name.localeCompare(b.name)),
       // Active members with no answer for this window.
       waitingNames: active.filter((m) => !rs.some((r) => r.memberId === m.id)).map((m) => m.name),
       mine: rs.find((r) => r.memberId === memberId)?.status ?? null,

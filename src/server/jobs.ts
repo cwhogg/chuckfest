@@ -6,6 +6,7 @@ import { addDays, alarmLabel, pacificInstant, permitAlarms } from '@/lib/permits
 import {
   adminCopy,
   emergencyTripPlan,
+  firmNoAsk,
   goingAsk,
   goingChase,
   sitesAsk,
@@ -26,6 +27,7 @@ import { alarmRecipients, upcomingWindows } from './permits'
 import { getActiveTrip, getTentativeDates, setTentativeDates } from './trips'
 import { listSites } from './sites'
 import { siteOrigin } from '@/lib/site-url'
+import { shortName } from '@/lib/names'
 
 type Member = typeof members.$inferSelect
 
@@ -261,6 +263,38 @@ export async function sendTentativeDates(actorId: string, dateOptionId: string, 
     (link, m) => tentativeDates({ year: trip.year, dates: option, deadline, mine: mine.get(m.id) ?? null, url: link }),
     '/dates',
   )
+}
+
+/** A member's No for one window of a trip, or an error saying why there is nothing to ask about. */
+async function noAnswer(tripId: string, everyone: Member[], memberId: string, dateOptionId: string) {
+  const member = everyone.find((m) => m.id === memberId)
+  if (!member) throw new Error('That member is no longer active.')
+  const [option] = await db.select().from(dateOptions).where(and(eq(dateOptions.id, dateOptionId), eq(dateOptions.tripYearId, tripId)))
+  if (!option) throw new Error('Those dates are no longer in the poll.')
+  const [answer] = await db.select({ status: dateResponses.status }).from(dateResponses).where(and(eq(dateResponses.memberId, memberId), eq(dateResponses.dateOptionId, dateOptionId)))
+  if (answer?.status !== 'no') throw new Error(`Nothing was sent: ${member.name} no longer has a No for those dates. Reload the page.`)
+  return { member, option }
+}
+
+/**
+ * Admin action: ask one member whether their No for a window is final, with thanks for answering.
+ * `also` is another member's No for a different window that is being asked about too; the email
+ * says so. Both are checked against the poll as it is now, so a changed answer stops the send.
+ */
+export async function sendFirmNoAsk(ask: { memberId: string; dateOptionId: string }, also: { memberId: string; dateOptionId: string } | null = null): Promise<DeliverySummary> {
+  const trip = await getActiveTrip()
+  if (!trip) throw new Error('No active trip')
+  if (trip.startDate) throw new Error('The dates are already locked.')
+  const everyone = await activeMembers()
+  const { member, option } = await noAnswer(trip.id, everyone, ask.memberId, ask.dateOptionId)
+  if (also && also.memberId === ask.memberId) throw new Error('Choose a different person to mention.')
+  const other = also ? await noAnswer(trip.id, everyone, also.memberId, also.dateOptionId) : null
+  // The "core" group is everyone who has answered the poll: the people the week is being chosen among.
+  const { dated } = await heardFrom(trip.id)
+  const core = everyone.filter((m) => dated.has(m.id)).length
+  const names = everyone.map((m) => m.name)
+  const alsoAsking = other ? { name: shortName(other.member.name, names), dates: other.option } : null
+  return sendToGroup(trip.id, [member], 'ask_firm_no', (link) => firmNoAsk({ year: trip.year, dates: option, core, alsoAsking, url: link }), '/dates')
 }
 
 /** Admin action: tell everyone that site selection is open and how the voting works. */

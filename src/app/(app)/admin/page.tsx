@@ -9,9 +9,11 @@ import { sendingProblems } from '@/server/health'
 import { datedButUndecided, datedMembers, silentMembers, wantsEmailCopies } from '@/server/jobs'
 import { pushRoster } from '@/server/push'
 import { rangeLabel } from '@/lib/dates'
-import { longRange } from '@/emails/messages'
+import { longRange, weekOf } from '@/emails/messages'
+import { shortName } from '@/lib/names'
 import { announce, askAboutSites, askIfGoing, changeStage, chaseIfGoing, changeStageFromForm, copyMeOnEmails, invite, kickOffSites, reopenArchivedTrip, saveTripSettings, startTrip } from './actions'
 import { TentativeDatesSender } from './tentative-dates-sender'
+import { FirmNoAsker } from './firm-no-asker'
 
 export const metadata = { title: 'Admin' }
 
@@ -75,6 +77,11 @@ export default async function AdminTripPage() {
   const withPush = await pushRoster()
   // While the dates are open: the windows in the poll, and the one already announced as tentative, if any.
   const [poll, tentative] = trip.startDate ? [null, null] : await Promise.all([getDatePoll(trip.id, admin.id), getTentativeDates(trip.id)])
+  // Every No in the poll: an admin can ask one person whether theirs is final.
+  const everyName = poll ? [...new Set(poll.options.flatMap((o) => [...o.yesNames, ...o.maybeNames, ...o.noNames, ...o.waitingNames]))] : []
+  const nos = poll
+    ? poll.options.flatMap((o) => o.nos.map((m) => ({ key: `${m.id}:${o.id}`, memberId: m.id, name: m.name, short: shortName(m.name, everyName), dates: rangeLabel(o), week: weekOf(o) })))
+    : []
   const guide = STAGE_GUIDE[trip.stage]
   const nextStage = TRIP_STAGES[current + 1] as (typeof TRIP_STAGES)[number] | undefined
   return (
@@ -258,6 +265,19 @@ export default async function AdminTripPage() {
                 announced={tentative?.id ?? null}
                 people={poll.memberCount}
               />
+            </div>
+          )}
+          {nos.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div className="min-w-0 max-w-xl">
+                <p className="font-semibold">Ask one person if a No is final</p>
+                <p className="text-sm text-muted">
+                  For a week that works for nearly everyone else. Thanks them for answering, asks whether that week is absolutely a no, and says it is the
+                  week that works best for the rest of the core {poll!.memberCount - poll!.missing.length} (everyone who has answered the poll). It can
+                  also say who else is being asked about another week. Goes to that one person. Opens the Dates page.
+                </p>
+              </div>
+              <FirmNoAsker nos={nos} />
             </div>
           )}
           {silent && (
